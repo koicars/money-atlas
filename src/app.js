@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.4.2';
+const VERSION = '0.4.3';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -339,15 +339,23 @@ function viewSettings() {
   const variableTotal = cats.filter((c) => c.kind === 'variable').reduce((s, c) => s + (state.budget.standard[c.id] ?? 0), 0);
   const fixedTotal = cats.filter((c) => c.kind === 'fixed').reduce((s, c) => s + planned(c.id), 0);
   const nameBtn = (c, extra = '') => `<button class="cat-name" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(c.name)}を編集">${ico(c.id)}<span class="title">${esc(c.name)}</span>${extra}</button>`;
+  // Recurring payments listed under their category, so they can be added and edited here too.
+  const itemsOf = (id) => state.recurring.filter((r) => r.categoryId === id).sort((a, b) => (a.active === b.active ? a.nextDate.localeCompare(b.nextDate) : a.active ? -1 : 1));
+  const subRows = (c) => itemsOf(c.id).map((r) => `
+    <button class="row plain sub-row" data-action="r-edit" data-id="${esc(r.id)}">
+      <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">${r.active ? `次回 ${dateLabel(r.nextDate)} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}` : '停止中'}</span></span>
+      <span class="amount">${yen(r.amount)}</span>
+    </button>`).join('');
+  const addBtn = (c, label) => `<button class="${label ? 'btn tinted add-recurring' : 'icon-btn add-recurring-icon'}" data-action="r-new-cat" data-cat="${esc(c.id)}" aria-label="${esc(c.name)}に定期支出を追加">${label || ICON.plus}</button>`;
   const rows = cats.map((c) => c.kind === 'fixed' ? `
     <div class="row plain">
       ${nameBtn(c, '<span class="pill">定期</span>')}
-      <button class="fixed-amount" data-action="tab" data-tab="recurring" aria-label="${esc(c.name)}の定期支出を見る">${planned(c.id) ? yen(planned(c.id)) : '未登録'}</button>
-    </div>` : `
+      ${planned(c.id) ? `<span class="fixed-amount">${yen(planned(c.id))}</span>${addBtn(c)}` : addBtn(c, '＋ 登録')}
+    </div>${subRows(c)}` : `
     <div class="row plain">
       ${nameBtn(c, c.kind === 'sinking' ? '<span class="pill soft">積立</span>' : '')}
       <span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(c.name)}の毎月の予算">
-    </div>`).join('');
+    </div>${subRows(c)}`).join('');
   const hiddenRows = hidden.map((c) => `<div class="row plain">${nameBtn(c, '<span class="sub">非表示</span>')}</div>`).join('');
   const themes = [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']];
   const lastBackup = state.settings.lastBackup ? dateLabel(state.settings.lastBackup.slice(0, 10)) : 'まだありません';
@@ -356,7 +364,7 @@ function viewSettings() {
     <h1 class="large-title">Settings</h1>
     <div class="section-head"><span>毎月の予算</span><span id="budget-total">毎月 ${yen(variableTotal)} ・ 定期 ${yen(fixedTotal)}</span></div>
     <section class="group">${rows}<button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">＋ カテゴリを追加</span></span></button></section>
-    <p class="note">名前をタップすると、アイコンや名前を変えられます。定期の金額は Recurring タブで登録した支払いから自動で入ります。</p>
+    <p class="note">名前をタップすると、アイコンや名前を変えられます。定期は ＋ から支払いを登録できます（Recurring タブと同じ内容です）。</p>
     ${hiddenRows ? `<div class="section-head"><span>非表示のカテゴリ</span></div><section class="group">${hiddenRows}</section>` : ''}
 
     <div class="section-head"><span>データ</span><span>最後のバックアップ：${lastBackup}</span></div>
@@ -555,7 +563,7 @@ function openRecurringSheet(item, draft = null) {
     tag: 'need', kind: 'subscription', remindDaysBefore: 3, active: true, ...draft,
   };
   rsheet = { ...base, amountText: base.amount ? String(base.amount) : '', isNew: !item };
-  if (draft && catById(draft.categoryId)?.kind !== 'fixed') rsheet.categoryId = 'subscriptions';
+  if (draft && !draft.keepCategory && catById(draft.categoryId)?.kind !== 'fixed' && draft.months) rsheet.categoryId = 'subscriptions';
   sheet = null;
   $('#sheet').innerHTML = recurringMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
@@ -829,6 +837,11 @@ document.addEventListener('click', async (ev) => {
   }
   else if (a === 'theme') { state.settings.theme = el.dataset.themeValue; applyTheme(); await saveSettings(); render(); }
   else if (a === 'r-new') openRecurringSheet(null);
+  else if (a === 'r-new-cat') {
+    const cat = catById(el.dataset.cat);
+    const sub = cat?.id === 'subscriptions';
+    openRecurringSheet(null, { categoryId: el.dataset.cat, kind: cat?.kind !== 'fixed' || sub ? 'subscription' : 'fixed', remindDaysBefore: sub ? 3 : null, tag: cat?.defaultTag ?? 'need' });
+  }
   else if (a === 'r-edit') openRecurringSheet(state.recurring.find((r) => r.id === el.dataset.id));
   else if (a === 'r-suggest') openRecurringSheet(null, recurringIdeas[Number(el.dataset.i)]);
   else if (a === 'r-dismiss') {
