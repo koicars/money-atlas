@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.4.1';
+const VERSION = '0.4.2';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -356,7 +356,7 @@ function viewSettings() {
     <h1 class="large-title">Settings</h1>
     <div class="section-head"><span>毎月の予算</span><span id="budget-total">毎月 ${yen(variableTotal)} ・ 定期 ${yen(fixedTotal)}</span></div>
     <section class="group">${rows}<button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">＋ カテゴリを追加</span></span></button></section>
-    <p class="note">名前をタップすると、アイコンや名前を変えられます。予算を入れたカテゴリの合計から、今日使えるお金を計算します。「積立」は服や旅行のような大きな出費用、「定期」は家賃やサブスクで、どちらも毎日の金額には響きません。定期の金額は Recurring タブで登録した支払いから自動で入ります。</p>
+    <p class="note">名前をタップすると、アイコンや名前を変えられます。定期の金額は Recurring タブで登録した支払いから自動で入ります。</p>
     ${hiddenRows ? `<div class="section-head"><span>非表示のカテゴリ</span></div><section class="group">${hiddenRows}</section>` : ''}
 
     <div class="section-head"><span>データ</span><span>最後のバックアップ：${lastBackup}</span></div>
@@ -419,7 +419,7 @@ function viewRecurring() {
     ${ideas.length ? `<div class="section-head"><span>履歴から見つけました</span></div><section class="group">${ideaRows}</section>` : ''}
     ${section('fixed')}${section('subscription')}${section('savings')}
     ${state.recurring.length ? '' : '<div class="empty">家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。</div>'}
-    <p class="note">支払日にアプリを開くと自動で記録されます。固定費とサブスクは「今日使えるお金」には影響しません。更新前に iPhone で通知が欲しいときは、各項目の「カレンダーに追加」を使ってください。</p>`;
+    <p class="note">支払日にアプリを開くと自動で記録されます。更新前に iPhone で通知が欲しいときは、各項目の「カレンダーに追加」を使ってください。</p>`;
 }
 let recurringIdeas = [];
 
@@ -468,7 +468,7 @@ function memoSuggestions() {
 function sheetHint() {
   const amount = Number(sheet.amount);
   const cat = catById(sheet.categoryId);
-  if (sheet.date !== today() || cat?.kind !== 'variable') return cat?.kind === 'sinking' ? '積立から使います（今日の金額には響きません）' : '';
+  if (sheet.date !== today() || cat?.kind !== 'variable') return cat?.kind === 'sinking' ? '積立から使います' : '';
   const others = sheet.entry ? state.entries.filter((e) => e.id !== sheet.entry.id) : state.entries;
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: [...others, { date: sheet.date, categoryId: cat.id, amount }], today: today() });
   return s.budget > 0 ? `記録後の今日使えるお金 ${yen(s.today)}` : '';
@@ -698,7 +698,7 @@ function categoryMarkup() {
       <div class="icon-grid" role="group" aria-label="アイコンを選ぶ">${ICON_KEYS.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>種類</span></div>
       ${seg('c-kind', c.kind, [['variable', '毎月'], ['sinking', '積立'], ['fixed', '定期']])}
-      <p class="note" style="padding-left:4px">${c.kind === 'variable' ? '今日使えるお金の計算に入ります。' : c.kind === 'sinking' ? '服や旅行のような大きな出費用。使っても今日の金額には響きません。' : '家賃やサブスクなど、定期支出で使うカテゴリです。'}</p>
+      <p class="note" style="padding-left:4px">${c.kind === 'variable' ? '今日使えるお金の計算に入ります。' : c.kind === 'sinking' ? '服や旅行のような、ときどきの大きな出費用です。' : '家賃やサブスクなど、定期支出で使うカテゴリです。'}</p>
       <div class="section-head" style="padding-left:4px"><span>記録するときのタグ（最初に選ばれるもの）</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="c-tag" data-v="${t}" aria-pressed="${c.defaultTag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       ${c.isNew ? '' : `
