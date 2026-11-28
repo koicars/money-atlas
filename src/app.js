@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.4.4';
+const VERSION = '0.4.5';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -453,6 +453,20 @@ function render() {
   for (const b of document.querySelectorAll('.tabbar button')) b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false');
 }
 
+// ---------- saving guard ----------
+// A save awaits storage (and sometimes a confirm), so the sheet stays open for a moment.
+// Extra taps on 保存 during that time must not save again.
+let saving = false;
+async function once(fn) {
+  if (saving) return;
+  saving = true;
+  for (const b of document.querySelectorAll('#sheet .sheet-bar .right')) b.disabled = true;
+  try { await fn(); } finally {
+    saving = false;
+    for (const b of document.querySelectorAll('#sheet .sheet-bar .right')) b.disabled = false;
+  }
+}
+
 // ---------- entry sheet ----------
 let sheet = null; // { entry|null, amount, categoryId, tag, tagTouched, memo, date }
 
@@ -468,6 +482,7 @@ function openSheet(entry) {
     tagTouched: !!entry,
     memo: entry?.memo ?? '',
     date: entry?.date ?? today(),
+    newId: newId(),
   };
   $('#sheet').innerHTML = sheetMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
@@ -541,6 +556,7 @@ function pressKey(k) {
 }
 
 async function saveSheet() {
+  if (!sheet) return; // a late extra tap after the sheet closed
   const amount = Number(sheet.amount);
   if (!(amount > 0)) return;
   const now = new Date().toISOString();
@@ -551,11 +567,11 @@ async function saveSheet() {
     state.entries = state.entries.map((x) => (x.id === e.id ? e : x));
   } else {
     e = {
-      id: newId(), date: sheet.date, amount, categoryId: sheet.categoryId, memo: sheet.memo.trim(),
+      id: sheet.newId, date: sheet.date, amount, categoryId: sheet.categoryId, memo: sheet.memo.trim(),
       tag: sheet.tag, tagHistory: sheet.tag ? [{ tag: sheet.tag, at: now, by: 'user' }] : [],
       payment: null, recurringId: null, flags: [], source: null, createdAt: now, updatedAt: now,
     };
-    state.entries.push(e);
+    state.entries = [...state.entries.filter((x) => x.id !== e.id), e];
   }
   sortEntries();
   await db.put('entries', e);
@@ -579,6 +595,7 @@ function openRecurringSheet(item, draft = null) {
     tag: 'need', kind: 'subscription', remindDaysBefore: 3, active: true, ...draft,
   };
   rsheet = { ...base, amountText: base.amount ? String(base.amount) : '', isNew: !item };
+  rsheet.id ??= 'rc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   if (draft && !draft.keepCategory && catById(draft.categoryId)?.kind !== 'fixed' && draft.months) rsheet.categoryId = 'subscriptions';
   sheet = null;
   $('#sheet').innerHTML = recurringMarkup();
@@ -632,10 +649,16 @@ function refreshRecurringSheet() {
 }
 
 async function saveRecurring() {
+  if (!rsheet) return;
   const r = rsheet;
   const now = new Date().toISOString();
+  const key = (n) => n.trim().toLowerCase();
+  if (r.isNew && !state.recurring.some((x) => x.id === r.id)) {
+    const same = state.recurring.find((x) => key(x.name) === key(r.name));
+    if (same && !confirm(`「${same.name}」はすでに登録されています。もう1件追加しますか？`)) return;
+  }
   const item = {
-    id: r.id ?? 'rc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    id: r.id,
     name: r.name.trim(), amount: Number(r.amountText), cycle: r.cycle, nextDate: r.nextDate,
     anchorDay: Number(r.nextDate.slice(8, 10)), categoryId: r.kind === 'savings' ? null : r.categoryId,
     tag: r.tag, kind: r.kind, remindDaysBefore: r.kind === 'savings' ? null : r.remindDaysBefore,
@@ -694,7 +717,7 @@ function openCategorySheet(cat) {
   sheet = null; rsheet = null;
   csheet = cat
     ? { ...cat, budgetText: state.budget.standard[cat.id] ? num(state.budget.standard[cat.id]) : '', isNew: false }
-    : { id: null, name: '', icon: 'tag', kind: 'variable', carryover: 'reset', defaultTag: 'need', archived: false, budgetText: '', isNew: true };
+    : { id: 'c-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), isNewId: true, name: '', icon: 'tag', kind: 'variable', carryover: 'reset', defaultTag: 'need', archived: false, budgetText: '', isNew: true };
   $('#sheet').innerHTML = categoryMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
@@ -739,6 +762,7 @@ function refreshCategorySheet() {
 }
 
 async function saveCategory() {
+  if (!csheet) return;
   const c = csheet;
   const icon = c.icon || FALLBACK_ICON;
   const cat = {
@@ -767,6 +791,37 @@ async function toggleArchiveCategory() {
   const hidden = csheet.archived;
   await saveCategory();
   toast(hidden ? '非表示にしました' : 'もう一度表示しました');
+}
+
+// ---------- duplicate recurring items ----------
+/** Groups of identical recurring items (a double-tapped 保存 before 0.4.5 could create them). */
+function duplicateRecurring() {
+  const groups = new Map();
+  for (const r of state.recurring) {
+    const k = [r.name.trim().toLowerCase(), r.amount, r.cycle, r.kind, r.categoryId, r.nextDate, r.active].join('|');
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+async function offerDuplicateCleanup() {
+  const dups = duplicateRecurring();
+  if (!dups.length) return;
+  const extra = dups.reduce((s, g) => s + g.length - 1, 0);
+  const names = dups.map((g) => `${g[0].name} ×${g.length}`).join('、');
+  if (!confirm(`同じ定期支出が重複して登録されています（${names}）。1件ずつにまとめますか？`)) return;
+  const removeIds = new Set();
+  for (const g of dups) {
+    const [, ...rest] = [...g].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    for (const r of rest) removeIds.add(r.id);
+  }
+  const removeEntries = state.entries.filter((e) => e.recurringId && removeIds.has(e.recurringId));
+  for (const id of removeIds) await db.remove('recurring', id);
+  for (const e of removeEntries) await db.remove('entries', e.id);
+  state.recurring = state.recurring.filter((r) => !removeIds.has(r.id));
+  state.entries = state.entries.filter((e) => !removeEntries.includes(e));
+  render();
+  toast(`${extra} 件の重複をまとめました`);
 }
 
 // ---------- data ----------
@@ -835,7 +890,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'new') openSheet(null);
   else if (a === 'edit') openSheet(state.entries.find((e) => e.id === el.dataset.id));
   else if (a === 'close') closeSheet();
-  else if (a === 'save') saveSheet();
+  else if (a === 'save') once(saveSheet);
   else if (a === 'delete') deleteEntry();
   else if (a === 'key') pressKey(el.dataset.key);
   else if (a === 'tag') { sheet.tag = el.dataset.tag; sheet.tagTouched = true; refreshSheet(); }
@@ -869,7 +924,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'r-cat') { rsheet.categoryId = el.dataset.cat; refreshRecurringSheet(); }
   else if (a === 'r-tag') { rsheet.tag = el.dataset.v; refreshRecurringSheet(); }
   else if (a === 'r-remind') { rsheet.remindDaysBefore = el.dataset.v === 'none' ? null : Number(el.dataset.v); refreshRecurringSheet(); }
-  else if (a === 'r-save') saveRecurring();
+  else if (a === 'r-save') once(saveRecurring);
   else if (a === 'r-delete') deleteRecurring();
   else if (a === 'r-toggle') toggleRecurring();
   else if (a === 'r-ics') addToCalendar();
@@ -878,7 +933,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'c-icon') { csheet.icon = el.dataset.v; refreshCategorySheet(); }
   else if (a === 'c-kind') { csheet.kind = el.dataset.v; refreshCategorySheet(); }
   else if (a === 'c-tag') { csheet.defaultTag = el.dataset.v; refreshCategorySheet(); }
-  else if (a === 'c-save') saveCategory();
+  else if (a === 'c-save') once(saveCategory);
   else if (a === 'c-archive') toggleArchiveCategory();
   else if (a === 'pick') $('#' + el.dataset.input).click();
   else if (a === 'backup') backup();
@@ -928,7 +983,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.target.matches('input')) return;
   if (/^[0-9]$/.test(ev.key)) pressKey(ev.key);
   else if (ev.key === 'Backspace') pressKey('del');
-  else if (ev.key === 'Enter') saveSheet();
+  else if (ev.key === 'Enter') once(saveSheet);
 });
 
 // Refresh "today" when the app comes back after midnight.
@@ -944,6 +999,7 @@ document.addEventListener('visibilitychange', async () => {
   applyTheme();
   render();
   db.persist();
+  setTimeout(offerDuplicateCleanup, 400);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
     // When a newer version takes over, reload once so the new screens show right away
     // (not on the first install, and never while a sheet is open).
