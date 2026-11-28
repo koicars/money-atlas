@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.4.3';
+const VERSION = '0.4.4';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -177,6 +177,23 @@ function entryRow(e) {
   </button>`;
 }
 
+/** Monthly budget totals for Settings: everyday, sinking funds, recurring (planned), and all together. */
+function budgetTotals() {
+  const live = state.categories.filter((c) => !c.archived);
+  const std = (kind) => live.filter((c) => c.kind === kind).reduce((s, c) => s + (state.budget.standard[c.id] ?? 0), 0);
+  const fixed = live.filter((c) => c.kind === 'fixed')
+    .reduce((s, c) => s + state.recurring.filter((r) => r.active && r.categoryId === c.id && r.kind !== 'savings').reduce((a, r) => a + monthly(r), 0), 0);
+  const variable = std('variable'), sinking = std('sinking');
+  return { variable, sinking, fixed, total: variable + sinking + fixed };
+}
+function budgetSummary() {
+  const t = budgetTotals();
+  return `
+    <div class="hero-label">全体予算（月あたり）</div>
+    <div class="hero-amount" style="font-size:36px;margin:2px 0 8px"><span class="yen">¥</span>${num(t.total)}</div>
+    <div class="legend"><span>毎月<b>${yen(t.variable)}</b></span><span>積立<b>${yen(t.sinking)}</b></span><span>定期<b>${yen(t.fixed)}</b></span></div>`;
+}
+
 // ---------- charts ----------
 const manYen = (n) => (n >= 10000 ? `¥${Math.round(n / 10000).toLocaleString('ja-JP')}万` : yen(n));
 function niceMax(v) {
@@ -336,8 +353,6 @@ function viewSettings() {
   const cats = state.categories.filter((c) => !c.archived);
   const hidden = state.categories.filter((c) => c.archived);
   const planned = (id) => state.recurring.filter((r) => r.active && r.categoryId === id && r.kind !== 'savings').reduce((s, r) => s + monthly(r), 0);
-  const variableTotal = cats.filter((c) => c.kind === 'variable').reduce((s, c) => s + (state.budget.standard[c.id] ?? 0), 0);
-  const fixedTotal = cats.filter((c) => c.kind === 'fixed').reduce((s, c) => s + planned(c.id), 0);
   const nameBtn = (c, extra = '') => `<button class="cat-name" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(c.name)}を編集">${ico(c.id)}<span class="title">${esc(c.name)}</span>${extra}</button>`;
   // Recurring payments listed under their category, so they can be added and edited here too.
   const itemsOf = (id) => state.recurring.filter((r) => r.categoryId === id).sort((a, b) => (a.active === b.active ? a.nextDate.localeCompare(b.nextDate) : a.active ? -1 : 1));
@@ -362,7 +377,8 @@ function viewSettings() {
   return `
     <div class="topbar"></div>
     <h1 class="large-title">Settings</h1>
-    <div class="section-head"><span>毎月の予算</span><span id="budget-total">毎月 ${yen(variableTotal)} ・ 定期 ${yen(fixedTotal)}</span></div>
+    <section class="group pad" id="budget-summary" style="margin-top:4px">${budgetSummary()}</section>
+    <div class="section-head"><span>カテゴリごとの予算</span></div>
     <section class="group">${rows}<button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">＋ カテゴリを追加</span></span></button></section>
     <p class="note">名前をタップすると、アイコンや名前を変えられます。定期は ＋ から支払いを登録できます（Recurring タブと同じ内容です）。</p>
     ${hiddenRows ? `<div class="section-head"><span>非表示のカテゴリ</span></div><section class="group">${hiddenRows}</section>` : ''}
@@ -899,9 +915,7 @@ document.addEventListener('change', async (ev) => {
     await saveBudget();
     // Update only the total: re-rendering would steal focus from the next field being typed in.
     ev.target.value = state.budget.standard[id] ? num(state.budget.standard[id]) : '';
-    const total = state.categories.filter((c) => !c.archived && c.kind === 'variable').reduce((s, c) => s + (state.budget.standard[c.id] ?? 0), 0);
-    const fixedTotal = state.categories.filter((c) => !c.archived && c.kind === 'fixed').reduce((s, c) => s + state.recurring.filter((r) => r.active && r.categoryId === c.id && r.kind !== 'savings').reduce((a, r) => a + monthly(r), 0), 0);
-    const el = $('#budget-total'); if (el) el.textContent = `毎月 ${yen(total)} ・ 定期 ${yen(fixedTotal)}`;
+    const el = $('#budget-summary'); if (el) el.innerHTML = budgetSummary();
   }
 });
 
