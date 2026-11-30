@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.4.9';
+const VERSION = '0.4.10';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -159,8 +159,8 @@ function viewToday() {
     </section>` : '';
   return `
     <div class="topbar"></div>
-    <div class="eyebrow">${d.getMonth() + 1}月${d.getDate()}日 ${WEEKDAYS[d.getDay()]}曜日</div>
-    <h1 class="large-title">Today</h1>
+    <div class="eyebrow">${WD_EN[d.getDay()]}, ${d.getDate()}</div>
+    <h1 class="large-title">${MONTH_FULL[d.getMonth()]}</h1>
     <section class="group pad">${hero}${monthBlock}</section>
     ${renewal}
     <div class="section-head"><span>最近の記録</span></div>
@@ -169,6 +169,7 @@ function viewToday() {
 
 /** Date for list rows: "Sunday, 29" this month; "Fri, Oct 31" (plus the year for older years) otherwise. */
 const WD_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function shortDate(iso) {
   const t = today();
