@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.4.7';
+const VERSION = '0.4.8';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -167,14 +167,14 @@ function viewToday() {
     <section class="group">${list}</section>`;
 }
 
-/** Short date for list rows: weekday and day this month (Sun 29), month and day otherwise (Oct 31, Nov 3 2025). */
-const WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** Date for list rows: "Sunday, 29" this month; "Fri, Oct 31" (plus the year for older years) otherwise. */
+const WD_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function shortDate(iso) {
   const t = today();
   const d = new Date(iso + 'T00:00:00');
-  if (iso.slice(0, 7) === t.slice(0, 7)) return `${WD_EN[d.getDay()]} ${d.getDate()}`;
-  return `${MON_EN[d.getMonth()]} ${d.getDate()}${iso.slice(0, 4) === t.slice(0, 4) ? '' : ` ’${iso.slice(2, 4)}`}`;
+  if (iso.slice(0, 7) === t.slice(0, 7)) return `${WD_EN[d.getDay()]}, ${d.getDate()}`;
+  return `${WD_EN[d.getDay()].slice(0, 3)}, ${MON_EN[d.getMonth()]} ${d.getDate()}${iso.slice(0, 4) === t.slice(0, 4) ? '' : ` ’${iso.slice(2, 4)}`}`;
 }
 
 function entryRow(e) {
