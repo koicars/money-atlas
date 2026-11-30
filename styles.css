@@ -112,7 +112,7 @@ a { color: var(--brand-ink); }
   background: var(--surface-2); color: var(--ink); font-size: 13px; font-weight: 700;
 }
 .row .title:only-child { max-width: none; flex-shrink: 1; }
-.date-col { flex-shrink: 0; width: 46px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.date-col { flex-shrink: 0; width: 54px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .row.entry-row + .row.entry-row::before { left: 16px; }
 .cat-icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; margin-right: 6px; color: var(--ink-soft); vertical-align: -3px; }
 .ic { display: block; flex-shrink: 0; }
