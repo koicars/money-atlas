@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.4.5';
+const VERSION = '0.4.6';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -167,12 +167,22 @@ function viewToday() {
     <section class="group">${list}</section>`;
 }
 
+/** Short date for list rows: 今日, 昨日, 11/26, or 25/11/26 for another year. */
+function shortDate(iso) {
+  const t = today();
+  if (iso === t) return '今日';
+  if (iso === isoDate(new Date(Date.now() - 864e5))) return '昨日';
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${String(y) === t.slice(0, 4) ? '' : String(y).slice(2) + '/'}${m}/${d}`;
+}
+
 function entryRow(e) {
   const name = catName(e.categoryId);
   const tag = e.tag ? `<span class="tag-${e.tag}">${TAG_LABEL[e.tag]}</span>` : '';
-  const sub = [dateLabel(e.date), e.memo ? esc(e.memo) : ''].filter(Boolean).join(' · ');
-  return `<button class="row" data-action="edit" data-id="${esc(e.id)}">
-    <span class="main"><span class="title">${ico(e.categoryId)}${esc(name)}</span><span class="sub">${sub}${tag ? ' · ' + tag : ''}</span></span>
+  const sub = [e.memo ? esc(e.memo) : '', tag].filter(Boolean).join(' · ');
+  return `<button class="row entry-row" data-action="edit" data-id="${esc(e.id)}">
+    <span class="date-col">${shortDate(e.date)}</span>
+    <span class="main"><span class="title">${ico(e.categoryId)}${esc(name)}</span><span class="sub">${sub}</span></span>
     <span class="amount">${yen(e.amount)}</span>
   </button>`;
 }
