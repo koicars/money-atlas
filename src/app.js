@@ -6,8 +6,9 @@ import { monthOf, isoDate, addMonths, budgetFor, carryInto, spentByCategory, tod
 import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from './recurring.js';
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
+import { favourites, yearReview } from './quick.js';
 
-const VERSION = '0.5.3';
+const VERSION = '0.6.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -49,11 +50,17 @@ function monthLabel(m) { const [y, mm] = m.split('-'); return `${y}年${Number(m
 function sortEntries() { state.entries.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt.localeCompare(a.createdAt))); }
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, action = null) {
   let el = $('.toast');
   if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.append(el); }
   el.textContent = msg; el.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-action'; b.textContent = action.label;
+    b.addEventListener('click', () => { el.hidden = true; clearTimeout(toastTimer); action.run(); }, { once: true });
+    el.append(b);
+  }
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, action ? 5000 : 2600);
 }
 
 const KEY_LETTERS = { '2': 'ABC', '3': 'DEF', '4': 'GHI', '5': 'JKL', '6': 'MNO', '7': 'PQRS', '8': 'TUV', '9': 'WXYZ' };
@@ -134,18 +141,21 @@ function viewToday() {
 
   // Everything spent this month, with the fixed part shown separately so rent does not alarm.
   const month = monthOf(t);
-  let monthTotal = 0, fixedTotal = 0;
+  let monthTotal = 0, fixedTotal = 0, growTotal = 0, wasteTotal = 0;
   for (const e of state.entries) {
     if (!e.date.startsWith(month)) continue;
     monthTotal += e.amount;
     if (catById(e.categoryId)?.kind === 'fixed') fixedTotal += e.amount;
+    if (e.tag === 'grow') growTotal += e.amount;
+    if (e.tag === 'waste') wasteTotal += e.amount;
   }
   const monthBlock = `
     <div class="month-total">
       <span class="hero-label">今月の出費</span>
       <span class="month-total-amount">${yen(monthTotal)}</span>
     </div>
-    ${fixedTotal ? `<div class="hero-foot" style="margin-top:2px"><span>うち固定費・サブスク ${yen(fixedTotal)}</span></div>` : ''}`;
+    ${fixedTotal ? `<div class="hero-foot" style="margin-top:2px"><span>うち固定費・サブスク ${yen(fixedTotal)}</span></div>` : ''}
+    <div class="gw-line"><span><i class="dot seg-grow"></i>GROW ${yen(growTotal)}</span><span><i class="dot seg-waste"></i>WASTE ${yen(wasteTotal)}</span></div>`;
 
   const recent = state.entries.slice(0, 40);
   const list = recent.length ? recent.map(entryRow).join('') : '<div class="empty">まだ記録がありません。下の ＋ から記録できます。</div>';
@@ -208,6 +218,13 @@ function budgetSummary(month = null) {
     <div class="hero-label">${month ? `${monthLabel(month)}の予算` : '全体予算（スタンダード・月あたり）'}</div>
     <div class="hero-amount" style="font-size:36px;margin:2px 0 8px"><span class="yen">¥</span>${num(t.total)}</div>
     <div class="legend"><span>毎月<b>${yen(t.variable)}</b></span><span>積立<b>${yen(t.sinking)}</b></span><span>定期<b>${yen(t.fixed)}</b></span></div>`;
+}
+
+/** Data lives only on this device: nudge (quietly) when the last backup is over 30 days old. */
+function needsBackup() {
+  if (state.entries.length < 10) return false;
+  const last = state.settings.lastBackup ? new Date(state.settings.lastBackup).getTime() : 0;
+  return Date.now() - last > 30 * 864e5;
 }
 
 // ---------- charts ----------
@@ -362,6 +379,12 @@ function viewReport() {
     <section class="group pad">
       <div class="years" role="img" aria-label="${esc(yearAria)}">${bars}</div>
       <div class="year-labels">${years.map((y) => `<span>${y.y}</span>`).join('')}</div>
+    </section>
+    <section class="group" style="margin-top:12px">
+      <button class="row plain" data-action="year-review" data-year="${thisYear}">
+        <span class="main"><span class="title">${thisYear}年の足あと</span><span class="sub">1年のまとめ</span></span>
+        <span class="chev" aria-hidden="true">${ICON.right}</span>
+      </button>
     </section>`;
 }
 
@@ -450,7 +473,7 @@ function viewSettings() {
       </button>
     </section>
 
-    <div class="section-head"><span>データ</span><span>最後のバックアップ：${lastBackup}</span></div>
+    <div class="section-head"><span>データ</span><span class="${needsBackup() ? 'tag-waste' : ''}">${needsBackup() ? '● ' : ''}最後のバックアップ：${lastBackup}</span></div>
     <section class="group">
       <button class="row plain" data-action="pick" data-input="file-eb"><span class="main"><span class="title">ExpenseBook から読み込む（CSV）</span></span></button>
       <button class="row plain" data-action="backup"><span class="main"><span class="title">バックアップを書き出す</span></span></button>
@@ -507,6 +530,17 @@ function viewRecurring() {
       </div>
       ${subsYear ? `<p class="note" style="padding:12px 0 0">サブスクを1年にすると <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
     </section>
+    ${(() => {
+      const subsList = active.filter((r) => r.kind === 'subscription').map((r) => ({ r, year: monthly(r) * 12 })).sort((a, b) => b.year - a.year);
+      if (subsList.length < 2) return '';
+      const max = subsList[0].year;
+      return `<div class="section-head"><span>サブスクの年額（大きい順）</span></div><section class="group">${subsList.map(({ r, year }) => `
+        <button class="row plain share-row" data-action="r-edit" data-id="${esc(r.id)}">
+          <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">月 ${yen(monthly(r))}</span></span>
+          <span class="amount">${yen(year)}</span>
+          <span class="share-bar" aria-hidden="true"><span style="width:${((year / max) * 100).toFixed(1)}%"></span></span>
+        </button>`).join('')}</section>`;
+    })()}
     ${ideas.length ? `<div class="section-head"><span>履歴から見つけました</span></div><section class="group">${ideaRows}</section>` : ''}
     ${section('fixed')}${section('subscription')}${section('savings')}
     ${state.recurring.length ? '' : '<div class="empty">家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。</div>'}
@@ -518,6 +552,9 @@ function render() {
   const main = $('#main');
   main.innerHTML = state.tab === 'report' ? viewReport() : state.tab === 'settings' ? viewSettings() : state.tab === 'recurring' ? viewRecurring() : viewToday();
   for (const b of document.querySelectorAll('.tabbar button')) b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false');
+  const settingsTab = document.querySelector('.tabbar [data-tab=settings]');
+  settingsTab?.classList.toggle('has-dot', needsBackup());
+  settingsTab?.setAttribute('aria-label', needsBackup() ? 'Settings（バックアップをおすすめします）' : 'Settings');
 }
 
 // ---------- saving guard ----------
@@ -550,6 +587,7 @@ function openSheet(entry) {
     memo: entry?.memo ?? '',
     date: entry?.date ?? today(),
     newId: newId(),
+    favs: entry ? [] : favourites(state.entries, today()).filter((f) => catById(f.categoryId) && !catById(f.categoryId).archived),
   };
   $('#sheet').innerHTML = sheetMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
@@ -557,9 +595,9 @@ function openSheet(entry) {
 }
 
 function closeSheet() {
-  sheet = null; rsheet = null; csheet = null;
+  sheet = null; rsheet = null; csheet = null; ysheet = null;
   $('#sheet').classList.remove('open'); $('#backdrop').classList.remove('open');
-  setTimeout(() => { if (!sheet && !rsheet && !csheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
+  setTimeout(() => { if (!sheet && !rsheet && !csheet && !ysheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
 }
 
 function memoSuggestions() {
@@ -591,6 +629,8 @@ function sheetMarkup() {
       <button class="text-btn strong right" data-action="save" ${Number(sheet.amount) > 0 ? '' : 'disabled'}>保存</button>
     </div>
     <div class="sheet-body">
+      ${sheet.favs.length ? `<div class="quick" role="group" aria-label="定番をワンタップで記録">${sheet.favs.map((f, i) => `
+        <button class="quick-btn" data-action="quick" data-i="${i}">${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b></button>`).join('')}</div>` : ''}
       <div class="amount-display" aria-live="polite"><span class="yen">¥</span>${num(Number(sheet.amount))}</div>
       <div class="amount-hint">${esc(sheetHint())}</div>
       <div class="seg" role="group" aria-label="タグ">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
@@ -647,10 +687,84 @@ async function saveSheet() {
 
 async function deleteEntry() {
   if (!confirm('この記録を削除しますか？')) return;
-  const id = sheet.entry.id;
-  state.entries = state.entries.filter((e) => e.id !== id);
-  await db.remove('entries', id);
-  closeSheet(); render(); toast('削除しました');
+  const removed = sheet.entry;
+  state.entries = state.entries.filter((e) => e.id !== removed.id);
+  await db.remove('entries', removed.id);
+  closeSheet(); render();
+  toast('削除しました', { label: '元に戻す', run: async () => {
+    state.entries.push(removed); sortEntries(); await db.put('entries', removed); render();
+  } });
+}
+
+async function quickAdd(i) {
+  const f = sheet?.favs?.[i];
+  if (!f) return;
+  const now = new Date().toISOString();
+  const e = {
+    id: sheet.newId, date: sheet.date, amount: f.amount, categoryId: f.categoryId, memo: f.memo,
+    tag: f.tag ?? catById(f.categoryId)?.defaultTag ?? 'need', tagHistory: [], payment: null, recurringId: null,
+    flags: [], source: null, createdAt: now, updatedAt: now,
+  };
+  if (e.tag) e.tagHistory.push({ tag: e.tag, at: now, by: 'user' });
+  state.entries = [...state.entries.filter((x) => x.id !== e.id), e];
+  sortEntries();
+  await db.put('entries', e);
+  closeSheet(); render();
+  toast(`記録しました：${f.memo || catName(f.categoryId)} ${yen(f.amount)}`, { label: '元に戻す', run: async () => {
+    state.entries = state.entries.filter((x) => x.id !== e.id); await db.remove('entries', e.id); render();
+  } });
+}
+
+// ---------- year review sheet ----------
+let ysheet = null;
+function openYearReview(year) {
+  sheet = null; rsheet = null; csheet = null; ysheet = { year };
+  $('#sheet').innerHTML = yearMarkup();
+  $('#sheet').hidden = false; $('#backdrop').hidden = false;
+  requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
+}
+function yearMarkup() {
+  const y = yearReview(state.entries, state.recurring, ysheet.year);
+  const diff = (a, b) => (b ? `${a >= b ? '+' : '−'}${yen(Math.abs(a - b)).slice(1)}` : '');
+  const line = y.grow >= y.waste
+    ? `GROW が WASTE を ${yen(y.grow - y.waste)} 上回りました。`
+    : `WASTE が GROW を ${yen(y.waste - y.grow)} 上回りました。`;
+  const max = Math.max(1, ...y.topCategories.map((c) => c.amount));
+  return `
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-bar">
+      <span class="left"></span>
+      <span class="sheet-title" id="sheet-title">${y.year}年の足あと</span>
+      <button class="text-btn strong right" data-action="close">閉じる</button>
+    </div>
+    <div class="sheet-body" style="padding-bottom:calc(var(--safe-b) + 20px)">
+      <div class="month-nav" style="margin-bottom:8px">
+        <button class="icon-btn" data-action="year-step" data-step="-1" aria-label="前の年">${ICON.left}</button>
+        <span class="label">${y.year}年</span>
+        <button class="icon-btn" data-action="year-step" data-step="1" aria-label="次の年" ${y.year >= new Date().getFullYear() ? 'disabled' : ''}>${ICON.right}</button>
+      </div>
+      <section class="group pad">
+        <div class="hero-label">1年の出費</div>
+        <div class="hero-amount" style="font-size:36px"><span class="yen">¥</span>${num(y.total)}</div>
+        <div class="hero-foot"><span>${y.last.total ? `${y.year - 1}年より ${diff(y.total, y.last.total)}` : ''}</span></div>
+      </section>
+      <div class="section-head"><span>GROW と WASTE</span></div>
+      <section class="group pad">
+        <div class="legend">
+          <span><i class="dot seg-grow"></i>GROW<b>${yen(y.grow)}</b><small>${y.last.grow ? `前年 ${yen(y.last.grow)}` : ''}</small></span>
+          <span><i class="dot seg-waste"></i>WASTE<b>${yen(y.waste)}</b><small>${y.last.waste ? `前年 ${yen(y.last.waste)}` : ''}</small></span>
+          <span><i class="dot seg-need"></i>NEED<b>${yen(y.need)}</b></span>
+        </div>
+        <p class="note" style="padding:12px 0 0;font-size:14px;color:var(--ink)">${y.total ? line : 'この年の記録はありません。'}</p>
+      </section>
+      <div class="section-head"><span>多く使ったカテゴリ</span></div>
+      <section class="group">${y.topCategories.map((c) => `
+        <div class="row plain share-row"><span class="main"><span class="title">${ico(c.categoryId)}${esc(catName(c.categoryId))}</span></span>
+          <span class="amount">${yen(c.amount)}</span>
+          <span class="share-bar" aria-hidden="true"><span style="width:${((c.amount / max) * 100).toFixed(1)}%"></span></span></div>`).join('') || '<div class="empty">記録がありません。</div>'}</section>
+      ${y.subscriptionsPerYear ? `<div class="section-head"><span>今のサブスクを1年続けると</span></div>
+      <section class="group pad"><div class="hero-amount" style="font-size:28px;margin:0"><span class="yen">¥</span>${num(y.subscriptionsPerYear)}</div></section>` : ''}
+    </div>`;
 }
 
 // ---------- recurring sheet ----------
@@ -1003,6 +1117,9 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'r-delete') deleteRecurring();
   else if (a === 'r-toggle') toggleRecurring();
   else if (a === 'r-ics') addToCalendar();
+  else if (a === 'quick') once(() => quickAdd(Number(el.dataset.i)));
+  else if (a === 'year-review') openYearReview(Number(el.dataset.year));
+  else if (a === 'year-step') { ysheet.year += Number(el.dataset.step); $('#sheet').innerHTML = yearMarkup(); }
   else if (a === 'c-edit') openCategorySheet(catById(el.dataset.id));
   else if (a === 'c-new') openCategorySheet(null);
   else if (a === 'c-icon') { csheet.icon = el.dataset.v; refreshCategorySheet(); }
@@ -1065,7 +1182,7 @@ $('#file-eb').addEventListener('change', (ev) => { const f = ev.target.files[0];
 $('#file-restore').addEventListener('change', (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) restoreFile(f); });
 
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && (sheet || rsheet || csheet)) { closeSheet(); return; }
+  if (ev.key === 'Escape' && (sheet || rsheet || csheet || ysheet)) { closeSheet(); return; }
   if (!sheet) return;
   if (ev.target.matches('input')) return;
   if (/^[0-9]$/.test(ev.key)) pressKey(ev.key);
@@ -1075,7 +1192,7 @@ document.addEventListener('keydown', (ev) => {
 
 // Refresh "today" when the app comes back after midnight.
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden || sheet || rsheet || csheet) return;
+  if (document.hidden || sheet || rsheet || csheet || ysheet) return;
   await postRecurring();
   render();
 });

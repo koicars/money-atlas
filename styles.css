@@ -339,3 +339,24 @@ a { color: var(--brand-ink); }
 .pill.override { display: none; color: var(--on-brand); background: var(--brand); }
 .row.is-over .pill.override { display: inline; }
 .budget-input::placeholder { color: var(--ink-faint); }
+
+/* ---------- quick add, undo, backup dot, GROW/WASTE line ---------- */
+.quick { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 2px; scrollbar-width: none; }
+.quick::-webkit-scrollbar { display: none; }
+.quick-btn {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+  border: 1px solid var(--hairline); border-radius: 18px; background: var(--surface); font-size: 14px;
+}
+.quick-btn span { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-btn b { font-weight: 600; color: var(--brand-ink); }
+.quick-btn:active { background: var(--brand-soft); }
+.toast { display: flex; align-items: center; gap: 12px; }
+.toast[hidden] { display: none; }
+.toast-action { border: none; background: none; padding: 4px 2px; color: var(--brand); font-weight: 700; font-size: 14px; }
+.tabbar button { position: relative; }
+.tabbar button.has-dot::after {
+  content: ''; position: absolute; top: 4px; left: calc(50% + 9px); width: 8px; height: 8px; border-radius: 4px;
+  background: var(--waste-fill); box-shadow: 0 0 0 2px var(--bg);
+}
+.gw-line { display: flex; gap: 16px; margin-top: 8px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.legend small { display: block; font-size: 11px; color: var(--ink-soft); }
