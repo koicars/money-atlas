@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.5.2';
+const VERSION = '0.5.3';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -687,7 +687,7 @@ function recurringMarkup() {
       <section class="group" style="margin-top:8px">
         <div class="field-row"><label for="r-name">名前</label><input id="r-name" data-rfield="name" value="${esc(r.name)}" placeholder="例：YouTube" autocomplete="off"></div>
         <div class="field-row"><label for="r-amount">金額</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
-        <div class="field-row"><label for="r-date">次の支払日</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? today() : ''}"></div>
+        <div class="field-row"><label for="r-date">${r.isNew ? '初回の支払日' : '次の支払日'}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
       </section>
       <div class="section-head" style="padding-left:4px"><span>種類</span></div>
       ${seg('r-kind', r.kind, [['fixed', '固定費'], ['subscription', 'サブスク'], ['savings', '先取り貯蓄']])}
