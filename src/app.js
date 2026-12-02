@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -124,12 +124,12 @@ function viewToday() {
   const d = new Date();
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, today: t });
   const hero = s.budget > 0 ? `
-    <div class="hero-label">今日使えるお金</div>
+    <div class="hero-label">1日あたり</div>
     <div class="hero-amount${s.today < 0 ? ' negative' : ''}"><span class="yen">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</div>
     <div class="meter" role="img" aria-label="今月の予算の${Math.round(s.ratio * 100)}%を使用"><span style="width:${(s.ratio * 100).toFixed(1)}%"></span></div>
     <div class="hero-foot"><span>今月の残り ${yen(s.left)}</span><span>あと${s.daysLeft}日</span></div>`
-    : `<div class="hero-label">今日使えるお金</div>
-    <p class="note" style="padding:8px 0 12px">毎月の予算を決めると、ここに「今日使えるお金」が出ます。</p>
+    : `<div class="hero-label">1日あたり</div>
+    <p class="note" style="padding:8px 0 12px">毎月の予算を決めると、ここに1日あたりの金額が出ます。</p>
     <button class="btn tinted" data-action="tab" data-tab="settings">予算を設定する</button>`;
 
   // Everything spent this month, with the fixed part shown separately so rent does not alarm.
@@ -577,7 +577,7 @@ function sheetHint() {
   if (sheet.date !== today() || cat?.kind !== 'variable') return cat?.kind === 'sinking' ? '積立から使います' : '';
   const others = sheet.entry ? state.entries.filter((e) => e.id !== sheet.entry.id) : state.entries;
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: [...others, { date: sheet.date, categoryId: cat.id, amount }], today: today() });
-  return s.budget > 0 ? `記録後の今日使えるお金 ${yen(s.today)}` : '';
+  return s.budget > 0 ? `記録後の1日あたり ${yen(s.today)}` : '';
 }
 
 function sheetMarkup() {
@@ -739,7 +739,7 @@ async function saveRecurring() {
   if (item.categoryId) {
     const key = item.name.toLowerCase();
     const past = state.entries.filter((e) => e.memo && e.memo.trim().toLowerCase() === key && e.categoryId !== item.categoryId);
-    if (past.length && confirm(`過去の「${item.name}」の記録 ${past.length} 件も「${catName(item.categoryId)}」に移しますか？\n移すと、今日使えるお金や Insights が正しく計算されます。`)) {
+    if (past.length && confirm(`過去の「${item.name}」の記録 ${past.length} 件も「${catName(item.categoryId)}」に移しますか？\n移すと、1日あたりの金額や Insights が正しく計算されます。`)) {
       const moved = past.map((e) => ({ ...e, categoryId: item.categoryId, updatedAt: now }));
       const byId = new Map(moved.map((e) => [e.id, e]));
       state.entries = state.entries.map((e) => byId.get(e.id) ?? e);
@@ -812,7 +812,7 @@ function categoryMarkup() {
       <div class="icon-grid" role="group" aria-label="アイコンを選ぶ">${ICON_KEYS.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>種類</span></div>
       ${seg('c-kind', c.kind, [['variable', '毎月'], ['sinking', '積立'], ['fixed', '定期']])}
-      <p class="note" style="padding-left:4px">${c.kind === 'variable' ? '今日使えるお金の計算に入ります。' : c.kind === 'sinking' ? '服や旅行のような、ときどきの大きな出費用です。' : '家賃やサブスクなど、定期支出で使うカテゴリです。'}</p>
+      <p class="note" style="padding-left:4px">${c.kind === 'variable' ? '1日あたりの計算に入ります。' : c.kind === 'sinking' ? '服や旅行のような、ときどきの大きな出費用です。' : '家賃やサブスクなど、定期支出で使うカテゴリです。'}</p>
       <div class="section-head" style="padding-left:4px"><span>記録するときのタグ（最初に選ばれるもの）</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="c-tag" data-v="${t}" aria-pressed="${c.defaultTag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       ${c.isNew ? '' : `
