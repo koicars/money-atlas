@@ -7,7 +7,7 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -21,6 +21,9 @@ const state = {
   tab: 'today',
   reportMonth: monthOf(new Date()),
   reportCat: null,
+  settingsView: 'main',   // 'main' | 'budget'
+  budgetMode: 'standard', // 'standard' | 'month'
+  budgetMonth: monthOf(new Date()),
 };
 
 // ---------- helpers ----------
@@ -190,18 +193,19 @@ function entryRow(e) {
 }
 
 /** Monthly budget totals for Settings: everyday, sinking funds, recurring (planned), and all together. */
-function budgetTotals() {
+function budgetTotals(month = null) {
   const live = state.categories.filter((c) => !c.archived);
-  const std = (kind) => live.filter((c) => c.kind === kind).reduce((s, c) => s + (state.budget.standard[c.id] ?? 0), 0);
+  const amount = (c) => (month ? budgetFor(state.budget, c.id, month) : state.budget.standard[c.id] ?? 0);
+  const std = (kind) => live.filter((c) => c.kind === kind).reduce((s, c) => s + amount(c), 0);
   const fixed = live.filter((c) => c.kind === 'fixed')
     .reduce((s, c) => s + state.recurring.filter((r) => r.active && r.categoryId === c.id && r.kind !== 'savings').reduce((a, r) => a + monthly(r), 0), 0);
   const variable = std('variable'), sinking = std('sinking');
   return { variable, sinking, fixed, total: variable + sinking + fixed };
 }
-function budgetSummary() {
-  const t = budgetTotals();
+function budgetSummary(month = null) {
+  const t = budgetTotals(month);
   return `
-    <div class="hero-label">全体予算（月あたり）</div>
+    <div class="hero-label">${month ? `${monthLabel(month)}の予算` : '全体予算（スタンダード・月あたり）'}</div>
     <div class="hero-amount" style="font-size:36px;margin:2px 0 8px"><span class="yen">¥</span>${num(t.total)}</div>
     <div class="legend"><span>毎月<b>${yen(t.variable)}</b></span><span>積立<b>${yen(t.sinking)}</b></span><span>定期<b>${yen(t.fixed)}</b></span></div>`;
 }
@@ -361,7 +365,7 @@ function viewReport() {
     </section>`;
 }
 
-function viewSettings() {
+function budgetCategoryRows() {
   const cats = state.categories.filter((c) => !c.archived);
   const hidden = state.categories.filter((c) => c.archived);
   const planned = (id) => state.recurring.filter((r) => r.active && r.categoryId === id && r.kind !== 'savings').reduce((s, r) => s + monthly(r), 0);
@@ -384,16 +388,67 @@ function viewSettings() {
       <span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(c.name)}の毎月の予算">
     </div>${subRows(c)}`).join('');
   const hiddenRows = hidden.map((c) => `<div class="row plain">${nameBtn(c, '<span class="sub">非表示</span>')}</div>`).join('');
+  return { rows, hiddenRows };
+}
+
+function viewBudget() {
+  const month = state.budgetMode === 'month' ? state.budgetMonth : null;
+  let list;
+  if (!month) {
+    const { rows, hiddenRows } = budgetCategoryRows();
+    list = `
+    <section class="group">${rows}<button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">＋ カテゴリを追加</span></span></button></section>
+    <p class="note">名前をタップすると、アイコンや名前を変えられます。定期は ＋ から支払いを登録できます（Recurring タブと同じ内容です）。</p>
+    ${hiddenRows ? `<div class="section-head"><span>非表示のカテゴリ</span></div><section class="group">${hiddenRows}</section>` : ''}`;
+  } else {
+    const o = state.budget.overrides?.[month] ?? {};
+    const planned = (id) => state.recurring.filter((r) => r.active && r.categoryId === id && r.kind !== 'savings').reduce((s, r) => s + monthly(r), 0);
+    const rows = state.categories.filter((c) => !c.archived).map((c) => {
+      const label = `<span class="cat-name static">${ico(c.id)}<span class="title">${esc(c.name)}</span>${c.kind === 'fixed' ? '<span class="pill">定期</span>' : c.kind === 'sinking' ? '<span class="pill soft">積立</span>' : ''}<span class="pill override">個別</span></span>`;
+      if (c.kind === 'fixed') return `<div class="row plain">${label}<span class="fixed-amount">${planned(c.id) ? yen(planned(c.id)) : '—'}</span></div>`;
+      const std = state.budget.standard[c.id] ?? 0;
+      const has = c.id in o;
+      return `<div class="row plain${has ? ' is-over' : ''}">${label}
+        <span style="color:var(--ink-soft)">¥</span><input class="budget-input" inputmode="numeric" data-budget="${esc(c.id)}" data-month="${month}" value="${has ? num(o[c.id]) : ''}" placeholder="${num(std)}" aria-label="${esc(c.name)}の${monthLabel(month)}の予算">
+      </div>`;
+    }).join('');
+    list = `
+    <section class="group">${rows}</section>
+    <p class="note">空欄はスタンダードのままです（薄い数字）。この月だけ変えたいカテゴリに金額を入れてください。定期は登録した支払いから自動で入ります。</p>
+    ${Object.keys(o).length ? '<section class="group" style="margin-top:12px"><button class="row plain" data-action="budget-reset-month"><span class="main"><span class="title tag-waste">この月をスタンダードに戻す</span></span></button></section>' : ''}`;
+  }
+  return `
+    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}Settings</button></div>
+    <h1 class="large-title">予算設定</h1>
+    <div class="seg" role="group" aria-label="予算の種類" style="margin-bottom:12px;grid-template-columns:repeat(2,minmax(0,1fr))">
+      <button data-action="budget-mode" data-mode="standard" aria-pressed="${!month}">スタンダード</button>
+      <button data-action="budget-mode" data-mode="month" aria-pressed="${!!month}">月ごと</button>
+    </div>
+    ${month ? `<section class="group pad" style="margin-bottom:12px"><div class="month-nav">
+      <button class="icon-btn" data-action="budget-month" data-step="-1" aria-label="前の月">${ICON.left}</button>
+      <span class="label">${monthLabel(month)}</span>
+      <button class="icon-btn" data-action="budget-month" data-step="1" aria-label="次の月">${ICON.right}</button>
+    </div></section>` : ''}
+    <section class="group pad" id="budget-summary">${budgetSummary(month)}</section>
+    <div class="section-head"><span>${month ? `${monthLabel(month)}のカテゴリごとの予算` : 'カテゴリごとの予算'}</span></div>
+    ${list}`;
+}
+
+function viewSettings() {
+  if (state.settingsView === 'budget') return viewBudget();
   const themes = [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']];
   const lastBackup = state.settings.lastBackup ? dateLabel(state.settings.lastBackup.slice(0, 10)) : 'まだありません';
   return `
     <div class="topbar"></div>
     <h1 class="large-title">Settings</h1>
-    <section class="group pad" id="budget-summary" style="margin-top:4px">${budgetSummary()}</section>
-    <div class="section-head"><span>カテゴリごとの予算</span></div>
-    <section class="group">${rows}<button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">＋ カテゴリを追加</span></span></button></section>
-    <p class="note">名前をタップすると、アイコンや名前を変えられます。定期は ＋ から支払いを登録できます（Recurring タブと同じ内容です）。</p>
-    ${hiddenRows ? `<div class="section-head"><span>非表示のカテゴリ</span></div><section class="group">${hiddenRows}</section>` : ''}
+    <div class="section-head"><span>予算</span></div>
+    <section class="group">
+      <button class="row plain" data-action="settings-view" data-view="budget">
+        <span class="main"><span class="title">予算設定</span><span class="sub">カテゴリ・月ごとの予算</span></span>
+        <span class="amount" style="font-weight:400;color:var(--ink-soft)">${yen(budgetTotals().total)}</span>
+        <span class="chev" aria-hidden="true">${ICON.right}</span>
+      </button>
+    </section>
 
     <div class="section-head"><span>データ</span><span>最後のバックアップ：${lastBackup}</span></div>
     <section class="group">
@@ -898,7 +953,15 @@ document.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
-  if (a === 'tab') { state.tab = el.dataset.tab; render(); scrollTo(0, 0); }
+  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; render(); scrollTo(0, 0); }
+  else if (a === 'settings-view') { state.settingsView = el.dataset.view; render(); scrollTo(0, 0); }
+  else if (a === 'budget-mode') { state.budgetMode = el.dataset.mode; render(); }
+  else if (a === 'budget-month') { state.budgetMonth = addMonths(state.budgetMonth, Number(el.dataset.step)); render(); }
+  else if (a === 'budget-reset-month') {
+    if (!confirm(`${monthLabel(state.budgetMonth)}の個別の予算を消して、スタンダードに戻しますか？`)) return;
+    delete state.budget.overrides?.[state.budgetMonth];
+    await saveBudget(); render();
+  }
   else if (a === 'new') openSheet(null);
   else if (a === 'edit') openSheet(state.entries.find((e) => e.id === el.dataset.id));
   else if (a === 'close') closeSheet();
@@ -976,13 +1039,25 @@ document.addEventListener('input', (ev) => {
 document.addEventListener('change', async (ev) => {
   const id = ev.target.dataset?.budget;
   if (id) {
-    const v = Number(ev.target.value.replace(/[^0-9]/g, ''));
-    if (v > 0) state.budget.standard[id] = v; else delete state.budget.standard[id];
+    const raw = ev.target.value.replace(/[^0-9]/g, '');
+    const v = Number(raw);
+    const month = ev.target.dataset.month;
+    if (month) {
+      // A month's own amount; empty (or the same as the standard) means "use the standard".
+      state.budget.overrides ??= {};
+      const o = (state.budget.overrides[month] ??= {});
+      if (raw === '' || v === (state.budget.standard[id] ?? 0)) delete o[id]; else o[id] = v;
+      if (!Object.keys(o).length) delete state.budget.overrides[month];
+      ev.target.value = id in o ? num(o[id]) : '';
+      ev.target.closest('.row')?.classList.toggle('is-over', id in o);
+    } else {
+      if (v > 0) state.budget.standard[id] = v; else delete state.budget.standard[id];
+      ev.target.value = state.budget.standard[id] ? num(state.budget.standard[id]) : '';
+    }
     state.budget.startMonth ??= monthOf(new Date());
     await saveBudget();
     // Update only the total: re-rendering would steal focus from the next field being typed in.
-    ev.target.value = state.budget.standard[id] ? num(state.budget.standard[id]) : '';
-    const el = $('#budget-summary'); if (el) el.innerHTML = budgetSummary();
+    const el = $('#budget-summary'); if (el) el.innerHTML = budgetSummary(month || null);
   }
 });
 
