@@ -9,7 +9,7 @@ import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
