@@ -360,3 +360,22 @@ a { color: var(--brand-ink); }
 }
 .gw-line { display: flex; gap: 16px; margin-top: 8px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .legend small { display: block; font-size: 11px; color: var(--ink-soft); }
+
+/* ---------- calculator keypad & category grid ---------- */
+.keypad.calc { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.keypad.calc button.op { background: var(--brand-soft); color: var(--brand-ink); box-shadow: none; }
+.keypad.calc button.op .k { font-size: 24px; font-weight: 500; }
+.keypad.calc button.eq { grid-column: 5; grid-row: 3 / span 2; height: auto; background: var(--brand); color: var(--on-brand); box-shadow: none; }
+.keypad.calc button.eq .k { font-size: 26px; font-weight: 600; }
+.keypad.calc button.op .l, .keypad.calc button.eq .l, .keypad.calc button.fn .l { display: none; }
+.keypad .k.small { font-size: 16px; font-weight: 600; }
+.calc-expr { min-height: 18px; font-size: 14px; font-weight: 500; color: var(--ink-soft); font-family: var(--font); letter-spacing: 0; }
+.cat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 12px 0 2px; }
+.cat-btn {
+  min-height: 52px; padding: 6px 2px; border: 1px solid transparent; border-radius: 12px; background: var(--surface);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; color: var(--ink);
+}
+.cat-btn span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-btn .ic { color: var(--ink-soft); }
+.cat-btn[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); font-weight: 600; }
+.cat-btn[aria-pressed="true"] .ic { color: var(--on-brand); }

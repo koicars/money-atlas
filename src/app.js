@@ -7,8 +7,9 @@ import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from '
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, yearReview } from './quick.js';
+import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -609,8 +610,22 @@ function memoSuggestions() {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m]) => m);
 }
 
+/** The amount area: the calculation (if any) above the yen that will be recorded. */
+function amountMarkup() {
+  const e = sheet.amount;
+  const pretty = (x) => x.replace(/\d+(?:\.\d*)?/g, (n) => {
+    const [i, d] = n.split('.');
+    return Number(i).toLocaleString('ja-JP') + (d !== undefined ? '.' + d : '');
+  }).replace(/([+−×÷])/g, ' $1 ');
+  if (isCalculation(e)) {
+    const v = toYen(e);
+    return `<div class="calc-expr">${esc(pretty(e))} =</div><span class="yen">¥</span>${v ? num(v) : '—'}`;
+  }
+  return `<div class="calc-expr"></div><span class="yen">¥</span>${esc(pretty(e))}`;
+}
+
 function sheetHint() {
-  const amount = Number(sheet.amount);
+  const amount = toYen(sheet.amount);
   const cat = catById(sheet.categoryId);
   if (sheet.date !== today() || cat?.kind !== 'variable') return cat?.kind === 'sinking' ? '積立から使います' : '';
   const others = sheet.entry ? state.entries.filter((e) => e.id !== sheet.entry.id) : state.entries;
@@ -619,22 +634,26 @@ function sheetHint() {
 }
 
 function sheetMarkup() {
-  const cats = state.categories.filter((c) => !c.archived);
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'];
+  // Fixed costs record themselves, so they stay out of the picker (unless this record already uses one).
+  const cats = state.categories.filter((c) => !c.archived && (c.kind !== 'fixed' || c.id === sheet.categoryId));
+  const keys = ['1', '2', '3', '÷', 'del', '4', '5', '6', '×', 'clear', '7', '8', '9', '−', '=', '00', '0', '.', '+'];
+  const keyClass = (k) => (['÷', '×', '−', '+'].includes(k) ? 'op' : k === '=' ? 'eq' : ['del', 'clear', '00', '.'].includes(k) ? 'fn' : '');
+  const keyLabel = (k) => (k === 'del' ? ICON.backspace : k === 'clear' ? '<span class="k small">AC</span>' : `<span class="k">${k}</span><span class="l">${KEY_LETTERS[k] ?? ''}</span>`);
+  const keyAria = { del: '1文字消す', clear: 'クリア', '=': '計算する', '÷': '割る', '×': 'かける', '−': 'ひく', '+': 'たす', '.': '小数点' };
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
       <button class="text-btn left" data-action="close">キャンセル</button>
       <span class="sheet-title" id="sheet-title">${sheet.entry ? '記録を編集' : '記録'}</span>
-      <button class="text-btn strong right" data-action="save" ${Number(sheet.amount) > 0 ? '' : 'disabled'}>保存</button>
+      <button class="text-btn strong right" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button>
     </div>
     <div class="sheet-body">
       ${sheet.favs.length ? `<div class="quick" role="group" aria-label="定番をワンタップで記録">${sheet.favs.map((f, i) => `
         <button class="quick-btn" data-action="quick" data-i="${i}">${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b></button>`).join('')}</div>` : ''}
-      <div class="amount-display" aria-live="polite"><span class="yen">¥</span>${num(Number(sheet.amount))}</div>
+      <div class="amount-display" aria-live="polite">${amountMarkup()}</div>
       <div class="amount-hint">${esc(sheetHint())}</div>
       <div class="seg" role="group" aria-label="タグ">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
-      <div class="chips" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="chip" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}${esc(c.name)}</button>`).join('')}</div>
+      <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 20)}<span>${esc(c.name)}</span></button>`).join('')}</div>
       <div class="chips" style="padding-top:8px">${memoSuggestions().map((m) => `<button class="chip small" data-action="memo" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div>
       <section class="group" style="margin-top:10px">
         <div class="field-row"><label for="f-memo">メモ</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="なし" autocomplete="off"></div>
@@ -642,7 +661,7 @@ function sheetMarkup() {
       </section>
       ${sheet.entry ? '<button class="btn danger block" style="margin-top:8px" data-action="delete">この記録を削除</button>' : ''}
     </div>
-    <div class="keypad">${keys.map((k) => `<button class="${k === 'del' || k === '00' ? 'fn' : ''}" data-action="key" data-key="${k}" aria-label="${k === 'del' ? '1文字消す' : k}">${k === 'del' ? ICON.backspace : `<span class="k">${k}</span><span class="l">${KEY_LETTERS[k] ?? ''}</span>`}</button>`).join('')}</div>`;
+    <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${keyAria[k] ?? k}">${keyLabel(k)}</button>`).join('')}</div>`;
 }
 
 function refreshSheet() {
@@ -652,19 +671,15 @@ function refreshSheet() {
 }
 
 function pressKey(k) {
-  let a = sheet.amount;
-  if (k === 'del') a = a.length > 1 ? a.slice(0, -1) : '0';
-  else if (a === '0') a = k === '00' ? '0' : k;
-  else if (a.length < 9) a += k;
-  sheet.amount = a;
-  $('#sheet .amount-display').innerHTML = `<span class="yen">¥</span>${num(Number(a))}`;
+  sheet.amount = press(sheet.amount, k);
+  $('#sheet .amount-display').innerHTML = amountMarkup();
   $('#sheet .amount-hint').textContent = sheetHint();
-  $('#sheet [data-action="save"]').disabled = !(Number(a) > 0);
+  $('#sheet [data-action="save"]').disabled = !(toYen(sheet.amount) > 0);
 }
 
 async function saveSheet() {
   if (!sheet) return; // a late extra tap after the sheet closed
-  const amount = Number(sheet.amount);
+  const amount = toYen(sheet.amount);
   if (!(amount > 0)) return;
   const now = new Date().toISOString();
   let e;
@@ -1185,7 +1200,9 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && (sheet || rsheet || csheet || ysheet)) { closeSheet(); return; }
   if (!sheet) return;
   if (ev.target.matches('input')) return;
+  const map = { '*': '×', x: '×', '/': '÷', '-': '−', '+': '+', '.': '.', '=': '=' };
   if (/^[0-9]$/.test(ev.key)) pressKey(ev.key);
+  else if (map[ev.key]) pressKey(map[ev.key]);
   else if (ev.key === 'Backspace') pressKey('del');
   else if (ev.key === 'Enter') once(saveSheet);
 });
