@@ -210,7 +210,10 @@ a { color: var(--brand-ink); }
 .sheet-bar .text-btn.strong { font-weight: 600; }
 .sheet-bar .text-btn:disabled { color: var(--ink-faint); }
 .sheet-title { font-size: 17px; font-weight: 600; }
-.sheet-body { overflow-y: auto; padding: 0 16px 12px; }
+.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 0 16px 12px; }
+.keypad { flex-shrink: 0; }
+.memo-chips { padding-top: 8px; }
+.memo-chips:empty { display: none; }
 
 .amount-display { font-family: var(--font-num); text-align: center; padding: 8px 0 2px; font-size: 52px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
 .amount-display .yen { font-size: 28px; color: var(--brand-ink); margin-right: 2px; }
