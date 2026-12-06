@@ -9,7 +9,7 @@ import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.6.4';
+const VERSION = '0.7.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -69,6 +69,7 @@ const ICON = {
   backspace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
 };
 
@@ -89,6 +90,8 @@ async function load() {
   state.recurring = recurring;
   if (budget) state.budget = budget;
   if (settings) state.settings = { ...state.settings, ...settings };
+  // The backup reminder counts 30 days from here when there has never been a backup.
+  if (!state.settings.since) { state.settings.since = new Date().toISOString(); await saveSettings(); }
   // Seed the defaults, and add any category a newer version introduced.
   const missing = [];
   const have = new Set(state.categories.map((c) => c.id));
@@ -158,8 +161,7 @@ function viewToday() {
     ${fixedTotal ? `<div class="hero-foot" style="margin-top:2px"><span>うち固定費・サブスク ${yen(fixedTotal)}</span></div>` : ''}
     <div class="gw-line"><span><i class="dot seg-grow"></i>GROW ${yen(growTotal)}</span><span><i class="dot seg-waste"></i>WASTE ${yen(wasteTotal)}</span></div>`;
 
-  const recent = state.entries.slice(0, 40);
-  const list = recent.length ? recent.map(entryRow).join('') : '<div class="empty">まだ記録がありません。下の ＋ から記録できます。</div>';
+  const list = state.entries.length ? recentByDay() : '<section class="group"><div class="empty">まだ記録がありません。下の ＋ から記録できます。</div></section>';
   // The one time the app speaks up: money is about to leave on its own.
   const soon = upcoming(state.recurring, t);
   const renewal = soon.length ? `
@@ -177,8 +179,21 @@ function viewToday() {
     <h1 class="large-title">${MONTH_FULL[d.getMonth()]}</h1>
     <section class="group pad">${hero}${monthBlock}</section>
     ${renewal}
-    <div class="section-head"><span>最近の記録</span></div>
-    <section class="group">${list}</section>`;
+    ${list}`;
+}
+
+/** The latest ~40 records, one group per day (the day's last record is never cut off). */
+function recentByDay() {
+  const days = [];
+  for (const e of state.entries) {
+    const last = days[days.length - 1];
+    if (last?.date === e.date) last.items.push(e);
+    else if (state.entries.indexOf(e) >= 40) break;
+    else days.push({ date: e.date, items: [e] });
+  }
+  return days.map((d) => `
+    <div class="section-head day-head"><span>${d.date === today() ? 'Today' : shortDate(d.date)}</span><span>${yen(d.items.reduce((s, e) => s + e.amount, 0))}</span></div>
+    <section class="group">${d.items.map(entryRow).join('')}</section>`).join('');
 }
 
 /** Date for list rows: "Sunday, 29" this month; "Fri, Oct 31" (plus the year for older years) otherwise. */
@@ -194,12 +209,11 @@ function shortDate(iso) {
 
 function entryRow(e) {
   const name = catName(e.categoryId);
-  const tag = e.tag ? `<span class="tag-${e.tag}">${TAG_LABEL[e.tag]}</span>` : '';
-  const sub = [e.memo ? esc(e.memo) : '', tag].filter(Boolean).join(' · ');
+  // NEED is the usual case, so only GROW and WASTE get a dot.
+  const dot = e.tag === 'grow' || e.tag === 'waste' ? `<i class="dot seg-${e.tag}" role="img" aria-label="${TAG_LABEL[e.tag]}"></i>` : '';
   return `<button class="row entry-row" data-action="edit" data-id="${esc(e.id)}">
-    <span class="date-col">${shortDate(e.date)}</span>
-    <span class="main"><span class="title">${ico(e.categoryId)}${esc(name)}</span><span class="sub">${sub}</span></span>
-    <span class="amount">${yen(e.amount)}</span>
+    <span class="main"><span class="title">${ico(e.categoryId)}${esc(name)}</span><span class="sub">${e.memo ? esc(e.memo) : ''}</span></span>
+    <span class="amount">${dot}${yen(e.amount)}</span>
   </button>`;
 }
 
@@ -224,7 +238,7 @@ function budgetSummary(month = null) {
 /** Data lives only on this device: nudge (quietly) when the last backup is over 30 days old. */
 function needsBackup() {
   if (state.entries.length < 10) return false;
-  const last = state.settings.lastBackup ? new Date(state.settings.lastBackup).getTime() : 0;
+  const last = new Date(state.settings.lastBackup ?? state.settings.since ?? Date.now()).getTime();
   return Date.now() - last > 30 * 864e5;
 }
 
@@ -481,7 +495,7 @@ function viewSettings() {
       <button class="row plain" data-action="pick" data-input="file-restore"><span class="main"><span class="title">バックアップから戻す</span></span></button>
       <button class="row plain" data-action="wipe"><span class="main"><span class="title tag-waste">すべてのデータを削除</span></span></button>
     </section>
-    <p class="note">データはこの端末の中だけに保存され、外部には送信されません。ときどきバックアップを書き出して、iCloud Drive などに保存してください。「戻す」と今のデータはすべて置き換わります。</p>
+    <p class="note">データはこの端末の中だけにあります。ときどきバックアップを書き出してください。</p>
 
     <div class="section-head"><span>表示</span></div>
     <section class="group pad">
@@ -545,7 +559,7 @@ function viewRecurring() {
     ${ideas.length ? `<div class="section-head"><span>履歴から見つけました</span></div><section class="group">${ideaRows}</section>` : ''}
     ${section('fixed')}${section('subscription')}${section('savings')}
     ${state.recurring.length ? '' : '<div class="empty">家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。</div>'}
-    <p class="note">支払日にアプリを開くと自動で記録されます。更新前に iPhone で通知が欲しいときは、各項目の「カレンダーに追加」を使ってください。</p>`;
+`;
 }
 let recurringIdeas = [];
 
@@ -638,13 +652,13 @@ function sheetMarkup() {
   const cats = state.categories.filter((c) => !c.archived && (c.kind !== 'fixed' || c.id === sheet.categoryId));
   const keys = ['1', '2', '3', '÷', 'del', '4', '5', '6', '×', 'clear', '7', '8', '9', '−', '=', '00', '0', '.', '+'];
   const keyClass = (k) => (['÷', '×', '−', '+'].includes(k) ? 'op' : k === '=' ? 'eq' : ['del', 'clear', '00', '.'].includes(k) ? 'fn' : '');
-  const keyLabel = (k) => (k === 'del' ? ICON.backspace : k === 'clear' ? '<span class="k small">AC</span>' : `<span class="k">${k}</span><span class="l">${KEY_LETTERS[k] ?? ''}</span>`);
+  const keyLabel = (k) => (k === 'del' ? ICON.backspace : k === 'clear' ? '<span class="k small">AC</span>' : k === '=' ? eqLabel() : `<span class="k">${k}</span><span class="l">${KEY_LETTERS[k] ?? ''}</span>`);
   const keyAria = { del: '1文字消す', clear: 'クリア', '=': '計算する', '÷': '割る', '×': 'かける', '−': 'ひく', '+': 'たす', '.': '小数点' };
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
       <button class="text-btn left" data-action="close">キャンセル</button>
-      <span class="sheet-title" id="sheet-title">${sheet.entry ? '記録を編集' : '記録'}</span>
+      <label class="date-chip" id="sheet-title" aria-label="日付">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}"></label>
       <button class="text-btn strong right" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button>
     </div>
     <div class="sheet-body">
@@ -654,14 +668,32 @@ function sheetMarkup() {
       <div class="amount-hint">${esc(sheetHint())}</div>
       <div class="seg" role="group" aria-label="タグ">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       <section class="group" style="margin-top:10px">
-        <div class="field-row"><label for="f-memo">内容</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="なし" autocomplete="off"></div>
-        <div class="field-row"><label for="f-date">日付</label><input id="f-date" type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}"></div>
+        <div class="field-row"><label for="f-memo">内容</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="なし" autocomplete="off" enterkeyhint="done"></div>
       </section>
       <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small" data-action="memo" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div>
-      <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 20)}<span>${esc(c.name)}</span></button>`).join('')}</div>
+      <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(c.name)}</span></button>`).join('')}</div>
       ${sheet.entry ? '<button class="btn danger block" style="margin-top:8px" data-action="delete">この記録を削除</button>' : ''}
     </div>
-    <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${keyAria[k] ?? k}">${keyLabel(k)}</button>`).join('')}</div>`;
+    <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${k === '=' ? eqAria() : keyAria[k] ?? k}"${k === '=' ? eqDisabled() : ''}>${keyLabel(k)}</button>`).join('')}</div>`;
+}
+
+// The big key: "=" while there is a calculation to finish, otherwise "保存".
+const eqLabel = () => (isCalculation(sheet.amount) ? '<span class="k">=</span>' : '<span class="k save">保存</span>');
+const eqAria = () => (isCalculation(sheet.amount) ? '計算する' : '保存');
+const eqDisabled = () => (!isCalculation(sheet.amount) && !(toYen(sheet.amount) > 0) ? ' disabled' : '');
+function refreshEqKey() {
+  const b = $('#sheet .keypad [data-key="="]');
+  if (!b) return;
+  b.innerHTML = eqLabel(); b.setAttribute('aria-label', eqAria()); b.disabled = !!eqDisabled();
+}
+
+/** "今日", "昨日", or "12月3日（水）". */
+function dateChipLabel(iso) {
+  if (iso === today()) return '今日';
+  const d = new Date(iso + 'T00:00:00');
+  const y = new Date(today() + 'T00:00:00'); y.setDate(y.getDate() - 1);
+  if (iso === isoDate(y)) return '昨日';
+  return `${d.getMonth() + 1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`;
 }
 
 function refreshSheet() {
@@ -675,6 +707,7 @@ function pressKey(k) {
   $('#sheet .amount-display').innerHTML = amountMarkup();
   $('#sheet .amount-hint').textContent = sheetHint();
   $('#sheet [data-action="save"]').disabled = !(toYen(sheet.amount) > 0);
+  refreshEqKey();
 }
 
 async function saveSheet() {
@@ -1073,7 +1106,7 @@ async function wipeAll() {
   if (!confirm('本当に削除しますか？先にバックアップを書き出すことをおすすめします。')) return;
   await db.wipe();
   state.entries = []; state.categories = []; state.budget = { standard: {}, overrides: {}, startMonth: null };
-  state.settings = { theme: 'auto', lastBackup: null };
+  state.settings = { theme: 'auto', lastBackup: null, since: new Date().toISOString() };
   await load(); applyTheme(); render(); toast('削除しました');
 }
 
@@ -1096,7 +1129,10 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'close') closeSheet();
   else if (a === 'save') once(saveSheet);
   else if (a === 'delete') deleteEntry();
-  else if (a === 'key') pressKey(el.dataset.key);
+  else if (a === 'key') {
+    if (el.dataset.key === '=' && !isCalculation(sheet.amount)) once(saveSheet);
+    else pressKey(el.dataset.key);
+  }
   else if (a === 'tag') { sheet.tag = el.dataset.tag; sheet.tagTouched = true; refreshSheet(); }
   else if (a === 'cat') {
     sheet.categoryId = el.dataset.cat;
@@ -1153,7 +1189,11 @@ document.addEventListener('input', (ev) => {
   const f = ev.target.dataset?.field;
   if (f && sheet) {
     sheet[f] = ev.target.value;
-    if (f === 'date') $('#sheet .amount-hint').textContent = sheetHint();
+    if (f === 'date') {
+      if (!sheet.date) { sheet.date = today(); ev.target.value = sheet.date; } // iOS "clear" leaves it empty
+      $('#sheet .amount-hint').textContent = sheetHint();
+      $('#sheet .date-chip').firstChild.textContent = dateChipLabel(sheet.date);
+    }
   }
   const cf = ev.target.dataset?.cfield;
   if (cf && csheet) {
@@ -1199,7 +1239,7 @@ $('#file-restore').addEventListener('change', (ev) => { const f = ev.target.file
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && (sheet || rsheet || csheet || ysheet)) { closeSheet(); return; }
   if (!sheet) return;
-  if (ev.target.matches('input')) return;
+  if (ev.target.matches('input')) { if (ev.key === 'Enter' && ev.target.dataset.field === 'memo') ev.target.blur(); return; }
   const map = { '*': '×', x: '×', '/': '÷', '-': '−', '+': '+', '.': '.', '=': '=' };
   if (/^[0-9]$/.test(ev.key)) pressKey(ev.key);
   else if (map[ev.key]) pressKey(map[ev.key]);
