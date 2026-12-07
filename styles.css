@@ -35,6 +35,8 @@
   /* Tab bar: a 49px row like iOS, and less room under it than the full home-indicator inset. */
   --tab-h: 49px;
   --tab-b: max(6px, calc(var(--safe-b) - 12px));
+  /* With a home indicator, the row sits a little lower so it looks centred in the whole bar. */
+  --tab-shift: min(5px, var(--safe-b));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -184,10 +186,10 @@ a { color: var(--brand-ink); }
   border: none; background: none; height: var(--tab-h);
   /* The icon sits on the bar's centre line (level with the add button); the label hangs below it. */
   display: grid; grid-template-rows: 24px 12px; row-gap: 1px; justify-items: center; align-content: start;
-  padding: calc((var(--tab-h) - 24px) / 2) 0 0;
+  padding: calc((var(--tab-h) - 24px) / 2 + var(--tab-shift)) 0 0;
   font-size: 10px; line-height: 12px; font-weight: 500; color: var(--bar-ink);
 }
-.tabbar .add { display: flex; align-items: center; justify-content: center; padding: 0; }
+.tabbar .add { display: flex; align-items: center; justify-content: center; padding: calc(var(--tab-shift) * 2) 0 0; }
 .tabbar button svg { width: 24px; height: 24px; }
 .tabbar button[aria-current="page"] { color: var(--brand-ink); }
 .tabbar .add span {
@@ -365,7 +367,7 @@ a { color: var(--brand-ink); }
 .toast-action { border: none; background: none; padding: 4px 2px; color: var(--brand); font-weight: 700; font-size: 14px; }
 .tabbar button { position: relative; }
 .tabbar button.has-dot::after {
-  content: ''; position: absolute; top: calc((var(--tab-h) - 24px) / 2 - 4px); left: calc(50% + 9px); width: 8px; height: 8px; border-radius: 4px;
+  content: ''; position: absolute; top: calc((var(--tab-h) - 24px) / 2 + var(--tab-shift) - 4px); left: calc(50% + 9px); width: 8px; height: 8px; border-radius: 4px;
   background: var(--waste-fill); box-shadow: 0 0 0 2px var(--bg);
 }
 .gw-line { display: flex; gap: 16px; margin-top: 8px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
