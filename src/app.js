@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -1286,6 +1286,46 @@ document.addEventListener('click', async (ev) => {
 });
 
 $('#backdrop').addEventListener('click', closeSheet);
+
+// Swipe a sheet down to close it, as on iOS: from anywhere above the scrolling part, or from the
+// scrolling part when it is already at the top. A tap or a sideways swipe works as before.
+(() => {
+  const el = $('#sheet'), shade = $('#backdrop');
+  let x0 = 0, y0 = 0, dy = 0, armed = false, dragging = false, trail = [];
+  el.addEventListener('touchstart', (ev) => {
+    const body = ev.target.closest('.sheet-body');
+    armed = ev.touches.length === 1 && (!body || body.scrollTop <= 0);
+    dragging = false; dy = 0;
+    x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; trail = [];
+  }, { passive: true });
+  el.addEventListener('touchmove', (ev) => {
+    if (!armed) return;
+    const x = ev.touches[0].clientX - x0, y = ev.touches[0].clientY - y0;
+    if (!dragging) {
+      if (y < -6 || Math.abs(x) > 10) { armed = false; return; } // scrolling up, or sideways
+      if (y < 10 || Math.abs(x) > y) return;
+      dragging = true;
+      el.style.transition = shade.style.transition = 'none';
+    }
+    ev.preventDefault();
+    dy = Math.max(0, y);
+    trail.push([ev.timeStamp, dy]); while (trail.length > 2 && ev.timeStamp - trail[0][0] > 100) trail.shift();
+    el.style.transform = `translateY(${dy}px)`;
+    shade.style.opacity = String(1 - Math.min(1, dy / el.offsetHeight));
+  }, { passive: false });
+  const end = (ev) => {
+    armed = false;
+    if (!dragging) return;
+    dragging = false;
+    // A quick flick closes too: speed over the last tenth of a second, in px per ms.
+    const [t1, y1] = trail[0] ?? [0, dy], [t2, y2] = trail[trail.length - 1] ?? [1, dy];
+    const fast = (y2 - y1) / Math.max(1, t2 - t1) > 0.4;
+    el.style.transition = shade.style.transition = el.style.transform = shade.style.opacity = '';
+    if (dy > Math.min(140, el.offsetHeight * 0.25) || (fast && dy > 40)) closeSheet();
+  };
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', (ev) => { dy = 0; end(ev); });
+})();
 
 document.addEventListener('input', (ev) => {
   const f = ev.target.dataset?.field;
