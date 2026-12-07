@@ -72,6 +72,26 @@ export const DEFAULT_ICONS = {
 };
 export const FALLBACK_ICON = 'tag';
 
+/**
+ * What a new install starts with: everyday spending most people share. Names are four characters
+ * at most, so they fit the record sheet's buttons. Ids are shared with the ExpenseBook mapping where
+ * the meaning is the same, so an import fills these instead of adding twins. 水道・光熱 is for bills:
+ * like the fixed categories below, it is used by recurring payments, not on the record sheet.
+ */
+export const STARTER_CATEGORIES = [
+  { id: 'food',      name: '食費',       kind: 'variable', carryover: 'reset',   defaultTag: 'need' },
+  { id: 'daily',     name: '日用品',     kind: 'variable', carryover: 'reset',   defaultTag: 'need' },
+  { id: 'transport', name: '交通',       kind: 'variable', carryover: 'reset',   defaultTag: 'need' },
+  { id: 'social',    name: '交際',       kind: 'variable', carryover: 'surplus', defaultTag: 'need' },
+  { id: 'hobby',     name: '趣味',       kind: 'variable', carryover: 'surplus', defaultTag: 'need' },
+  { id: 'clothing',  name: '服・美容',   kind: 'variable', carryover: 'surplus', defaultTag: 'need' },
+  { id: 'health',    name: '医療',       kind: 'variable', carryover: 'reset',   defaultTag: 'need' },
+  { id: 'books',     name: '学び',       kind: 'variable', carryover: 'surplus', defaultTag: 'grow' },
+  { id: 'travel',    name: '旅行',       kind: 'sinking',  carryover: 'both',    defaultTag: 'need' },
+  { id: 'other',     name: 'その他',     kind: 'variable', carryover: 'reset',   defaultTag: 'need' },
+  { id: 'utilities', name: '水道・光熱', kind: 'fixed',    carryover: 'reset',   defaultTag: 'need' },
+];
+
 /** Categories for recurring payments. They are outside the daily allowance. */
 export const FIXED_CATEGORIES = [
   { id: 'housing',       name: '住まい', kind: 'fixed', carryover: 'reset', defaultTag: 'need', archived: false },
@@ -79,6 +99,13 @@ export const FIXED_CATEGORIES = [
   { id: 'phone',         name: '通信',   kind: 'fixed', carryover: 'reset', defaultTag: 'need', archived: false },
   { id: 'subscriptions', name: 'サブスク', kind: 'fixed', carryover: 'reset', defaultTag: 'need', archived: false },
   { id: 'loan',          name: 'ローン', kind: 'fixed', carryover: 'reset', defaultTag: 'need', archived: false },
+];
+
+/** Where built-in categories sit in lists (categories made later go at the end). */
+export const BUILTIN_ORDER = [
+  'food', 'daily', 'transport', 'social', 'hobby', 'clothing', 'health', 'books', 'travel', 'other',
+  'cafe', 'drinks', 'beauty', 'design', 'car',
+  'housing', 'utilities', 'insurance', 'phone', 'subscriptions', 'loan',
 ];
 
 /**

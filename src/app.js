@@ -1,15 +1,15 @@
 // Money Atlas — app shell and screens. Plain JS modules, no framework.
 import * as db from './db.js';
-import { EXPENSEBOOK_CATEGORIES, FIXED_CATEGORIES, DEFAULT_ICONS, FALLBACK_ICON, SCHEMA_VERSION } from './model.js';
+import { STARTER_CATEGORIES, FIXED_CATEGORIES, BUILTIN_ORDER, DEFAULT_ICONS, FALLBACK_ICON, SCHEMA_VERSION } from './model.js';
 import { decodeExpenseBook, importExpenseBook } from './import/expensebook.js';
 import { monthOf, isoDate, addMonths, budgetFor, carryInto, spentByCategory, todaySummary, tagTotals } from './budget.js';
 import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from './recurring.js';
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
-import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
+import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -96,19 +96,19 @@ async function load() {
   // Seed the defaults, and add any category a newer version introduced.
   const missing = [];
   const have = new Set(state.categories.map((c) => c.id));
+  // A new install starts with everyday categories most people share (an ExpenseBook import adds its own).
   if (!state.categories.length) {
-    for (const c of Object.values(EXPENSEBOOK_CATEGORIES)) if (!have.has(c.id)) { have.add(c.id); missing.push({ ...c, archived: false }); }
+    for (const c of STARTER_CATEGORIES) if (!have.has(c.id)) { have.add(c.id); missing.push({ ...c, archived: false }); }
   }
   for (const c of FIXED_CATEGORIES) if (!have.has(c.id)) missing.push({ ...c });
   if (missing.length) { state.categories.push(...missing); await db.putMany('categories', missing); }
   // Give older categories an icon and a fixed position (storage returns them sorted by id).
-  const seedOrder = [...new Set([...Object.values(EXPENSEBOOK_CATEGORIES).map((c) => c.id), ...FIXED_CATEGORIES.map((c) => c.id)])];
   const fix = [];
   for (const c of state.categories) {
     let changed = false;
     // Missing, or one of the old default emoji: switch to the line icon.
     if (!c.icon || (!ICON_KEYS.includes(c.icon) && (!DEFAULT_ICONS[c.id] || c.icon === DEFAULT_ICONS[c.id]))) { c.icon = DEFAULT_ICON_KEYS[c.id] ?? FALLBACK_ICON; changed = true; }
-    if (typeof c.order !== 'number') { const i = seedOrder.indexOf(c.id); c.order = i >= 0 ? i : 100 + state.categories.indexOf(c); changed = true; }
+    if (typeof c.order !== 'number') { const i = BUILTIN_ORDER.indexOf(c.id); c.order = i >= 0 ? i : 100 + state.categories.indexOf(c); changed = true; }
     if (changed) fix.push(c);
   }
   if (fix.length) await db.putMany('categories', fix);
@@ -1061,13 +1061,15 @@ function categoryMarkup() {
         <div class="field-row"><label for="c-name">名前</label><input id="c-name" data-cfield="name" value="${esc(c.name)}" placeholder="例：ペット" autocomplete="off"></div>
         ${c.kind === 'fixed' ? '' : `<div class="field-row"><label for="c-budget">毎月の予算</label><input id="c-budget" data-cfield="budgetText" inputmode="numeric" value="${esc(c.budgetText)}" placeholder="¥0"></div>`}
       </section>
-      <div class="section-head" style="padding-left:4px"><span>アイコン</span></div>
-      <div class="icon-grid" role="group" aria-label="アイコンを選ぶ">${ICON_KEYS.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>種類</span></div>
       ${seg('c-kind', c.kind, [['variable', '毎月'], ['sinking', '積立'], ['fixed', '定期']])}
       <p class="note" style="padding-left:4px">${c.kind === 'variable' ? '1日あたりの計算に入ります。' : c.kind === 'sinking' ? '服や旅行のような、ときどきの大きな出費用です。' : '家賃やサブスクなど、定期支出で使うカテゴリです。'}</p>
       <div class="section-head" style="padding-left:4px"><span>記録するときのタグ（最初に選ばれるもの）</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="c-tag" data-v="${t}" aria-pressed="${c.defaultTag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
+      <div class="section-head" style="padding-left:4px"><span>アイコン</span></div>
+      ${ICON_GROUPS.map((g) => `
+      <div class="icon-group-label">${g.label}</div>
+      <div class="icon-grid" role="group" aria-label="${g.label}">${g.keys.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>`).join('')}
       ${c.isNew ? '' : `
       <section class="group" style="margin-top:20px">
         <button class="row plain" data-action="c-archive"><span class="main stack"><span class="title ${c.archived ? '' : 'tag-waste'}">${c.archived ? 'もう一度表示する' : '非表示にする'}</span><span class="sub">${used ? '過去の記録はそのまま残ります' : 'まだ記録はありません'}</span></span></button>
@@ -1077,8 +1079,10 @@ function categoryMarkup() {
 
 function refreshCategorySheet() {
   const focused = document.activeElement?.dataset?.cfield;
+  const top = $('#sheet .sheet-body')?.scrollTop ?? 0; // the icon list is long: stay where the user was
   $('#sheet').innerHTML = categoryMarkup();
-  if (focused) $(`#sheet [data-cfield="${focused}"]`)?.focus();
+  $('#sheet .sheet-body').scrollTop = top;
+  if (focused) $(`#sheet [data-cfield="${focused}"]`)?.focus({ preventScroll: true });
 }
 
 async function saveCategory() {
@@ -1266,7 +1270,12 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'year-step') { ysheet.year += Number(el.dataset.step); $('#sheet').innerHTML = yearMarkup(); }
   else if (a === 'c-edit') openCategorySheet(catById(el.dataset.id));
   else if (a === 'c-new') openCategorySheet(null);
-  else if (a === 'c-icon') { csheet.icon = el.dataset.v; refreshCategorySheet(); }
+  else if (a === 'c-icon') {
+    // Mark the choice in place: redrawing ~280 icons would also lose the scroll position.
+    csheet.icon = el.dataset.v;
+    for (const b of document.querySelectorAll('#sheet [data-action="c-icon"]')) b.setAttribute('aria-pressed', String(b.dataset.v === csheet.icon));
+    $('#sheet .icon-preview').innerHTML = iconSvg(csheet.icon, 44);
+  }
   else if (a === 'c-kind') { csheet.kind = el.dataset.v; refreshCategorySheet(); }
   else if (a === 'c-tag') { csheet.defaultTag = el.dataset.v; refreshCategorySheet(); }
   else if (a === 'c-save') once(saveCategory);

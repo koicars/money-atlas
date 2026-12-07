@@ -18,7 +18,9 @@ It works offline. Back up regularly from 設定 → バックアップを書き�
 - `src/budget.js`: budget math (daily allowance, carry-over, tag totals)
 - `src/recurring.js`: subscriptions and fixed costs (auto-posting, reminders, suggestions from history, calendar files)
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline support and the home-screen app (the UI uses the iPhone system fonts; `fonts/` is no longer loaded)
-- `src/model.js`: data model (entries, categories, recurring items, budgets)
+- `src/model.js`: data model (entries, categories, recurring items, budgets) and the general categories a new install starts with
+- `src/icons.js`: category icons from Lucide (ISC License, see `icons/LICENSE-lucide.txt`), grouped by theme for the picker
+- `src/quick.js`, `src/calc.js`, `src/charts.js`: one-tap records and amount suggestions, the keypad calculator, report charts
 - `src/import/expensebook.js`: importer for the ExpenseBook app's CSV export (runs in the browser and in Node)
 - `tools/convert-expensebook.mjs`: CLI wrapper for the importer
 - `test/`: `npm test` (Node's built-in test runner, no dependencies)
