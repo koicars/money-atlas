@@ -412,3 +412,18 @@ a { color: var(--brand-ink); }
 .cat-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
 .memo-chips { padding-top: 6px; }
 .amount-display { font-size: 46px; }
+
+/* One-tap row: keeps its height while typing, so the amount below never jumps. */
+.sheet .quick { min-height: 44px; }
+.btn.with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* iOS-style switch (Settings) */
+.switch { flex-shrink: 0; position: relative; width: 51px; height: 31px; border-radius: 16px; background: var(--surface-2); transition: background .2s; }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .06); transition: transform .2s; }
+[aria-checked="true"] > .switch { background: var(--brand); }
+[aria-checked="true"] > .switch::after { transform: translateX(20px); }
+.row[role="switch"] { min-height: 48px; }
+
+/* Toast: centred across the full width (left: 50% halved the room it could use, so short lines wrapped). */
+.toast { left: 16px; right: 16px; width: max-content; margin: 0 auto; transform: none; }
+.toast-action { white-space: nowrap; flex-shrink: 0; }

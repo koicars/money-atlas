@@ -6,10 +6,10 @@ import { monthOf, isoDate, addMonths, budgetFor, carryInto, spentByCategory, tod
 import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from './recurring.js';
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
-import { favourites, yearReview } from './quick.js';
+import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -19,7 +19,7 @@ const state = {
   categories: [],
   recurring: [],
   budget: { standard: {}, overrides: {}, startMonth: null },
-  settings: { theme: 'auto', lastBackup: null, dismissed: [] },
+  settings: { theme: 'auto', lastBackup: null, dismissed: [], startOnRecord: true },
   tab: 'today',
   reportMonth: monthOf(new Date()),
   reportCat: null,
@@ -38,6 +38,7 @@ const catById = (id) => state.categories.find((c) => c.id === id);
 const catName = (id) => catById(id)?.name ?? id;
 const catIcon = (id) => catById(id)?.icon ?? FALLBACK_ICON;
 const ico = (id) => `<span class="cat-icon" aria-hidden="true">${iconSvg(catIcon(id), 17)}</span>`;
+const startOnRecord = () => state.settings.startOnRecord !== false;
 const newId = () => 'e-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function dateLabel(iso) {
   const d = new Date(iso + 'T00:00:00');
@@ -497,6 +498,14 @@ function viewSettings() {
     </section>
     <p class="note">データはこの端末の中だけにあります。ときどきバックアップを書き出してください。</p>
 
+    <div class="section-head"><span>記録</span></div>
+    <section class="group">
+      <button class="row plain" role="switch" aria-checked="${startOnRecord()}" data-action="start-on-record">
+        <span class="main"><span class="title">開いたら記録画面から始める</span></span>
+        <span class="switch" aria-hidden="true"></span>
+      </button>
+    </section>
+
     <div class="section-head"><span>表示</span></div>
     <section class="group pad">
       <div class="seg" role="group" aria-label="テーマ">${themes.map(([v, l]) => `<button data-action="theme" data-theme-value="${v}" aria-pressed="${state.settings.theme === v}">${l}</button>`).join('')}</div>
@@ -593,6 +602,7 @@ function openSheet(entry) {
   rsheet = null;
   const recentCat = state.entries[0]?.categoryId ?? 'food';
   const cat = entry ? entry.categoryId : (catById(recentCat) ? recentCat : state.categories[0]?.id);
+  const live = (f) => catById(f.categoryId) && !catById(f.categoryId).archived;
   sheet = {
     entry,
     amount: entry ? String(entry.amount) : '0',
@@ -602,7 +612,9 @@ function openSheet(entry) {
     memo: entry?.memo ?? '',
     date: entry?.date ?? today(),
     newId: newId(),
-    favs: entry ? [] : favourites(state.entries, today()).filter((f) => catById(f.categoryId) && !catById(f.categoryId).archived),
+    favs: entry ? [] : favourites(state.entries, today()).filter(live),
+    pool: entry ? [] : combos(state.entries, today()).filter(live),
+    quick: [],
   };
   $('#sheet').innerHTML = sheetMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
@@ -662,8 +674,7 @@ function sheetMarkup() {
       <button class="text-btn strong right" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button>
     </div>
     <div class="sheet-body">
-      ${sheet.favs.length ? `<div class="quick" role="group" aria-label="定番をワンタップで記録">${sheet.favs.map((f, i) => `
-        <button class="quick-btn" data-action="quick" data-i="${i}">${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b></button>`).join('')}</div>` : ''}
+      ${hasQuickRow() ? `<div class="quick" role="group" aria-label="ワンタップで記録">${quickMarkup()}</div>` : ''}
       <div class="amount-display" aria-live="polite">${amountMarkup()}</div>
       <div class="amount-hint">${esc(sheetHint())}</div>
       <div class="seg" role="group" aria-label="タグ">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
@@ -672,9 +683,32 @@ function sheetMarkup() {
       </section>
       <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small" data-action="memo" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div>
       <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(c.name)}</span></button>`).join('')}</div>
+      ${canMakeRecurring() ? `<button class="btn tinted block with-icon" style="margin-top:12px" data-action="make-recurring">${iconSvg('repeat', 17)}<span>毎月にする</span></button>` : ''}
       ${sheet.entry ? '<button class="btn danger block" style="margin-top:8px" data-action="delete">この記録を削除</button>' : ''}
     </div>
     <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${k === '=' ? eqAria() : keyAria[k] ?? k}"${k === '=' ? eqDisabled() : ''}>${keyLabel(k)}</button>`).join('')}</div>`;
+}
+
+/** The one-tap row: the usual ones, or, once digits are typed, recent amounts that start with them (7 → ¥750). */
+function quickItems() {
+  if (!sheet || sheet.entry) return [];
+  if (sheet.amount === '0') return sheet.favs;
+  return isCalculation(sheet.amount) ? [] : byAmount(sheet.pool, sheet.amount);
+}
+// The row keeps its place while typing, even when nothing matches, so the amount never jumps.
+const hasQuickRow = () => !sheet.entry && (sheet.favs.length > 0 || sheet.pool.some((g) => g.count >= 2));
+function quickMarkup() {
+  sheet.quick = quickItems();
+  return sheet.quick.map((f, i) => `
+        <button class="quick-btn" data-action="quick" data-i="${i}">${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b></button>`).join('');
+}
+
+/** A record can become a monthly payment, unless it came from one or one by that name exists. */
+function canMakeRecurring() {
+  const e = sheet.entry;
+  if (!e || e.recurringId) return false;
+  const name = (sheet.memo.trim() || catName(sheet.categoryId)).toLowerCase();
+  return !state.recurring.some((r) => r.name.trim().toLowerCase() === name);
 }
 
 // The big key: "=" while there is a calculation to finish, otherwise "保存".
@@ -708,12 +742,23 @@ function pressKey(k) {
   $('#sheet .amount-hint').textContent = sheetHint();
   $('#sheet [data-action="save"]').disabled = !(toYen(sheet.amount) > 0);
   refreshEqKey();
+  const q = $('#sheet .quick');
+  if (q) { q.innerHTML = quickMarkup(); q.scrollLeft = 0; }
 }
 
 async function saveSheet() {
   if (!sheet) return; // a late extra tap after the sheet closed
+  const before = sheet.entry;
+  const e = await writeSheetEntry();
+  if (!e) return;
+  closeSheet(); render();
+  if (before) await followRecurring(before, e);
+}
+
+/** Store the record in the sheet without closing it. Returns the record, or null when the amount is not valid. */
+async function writeSheetEntry() {
   const amount = toYen(sheet.amount);
-  if (!(amount > 0)) return;
+  if (!(amount > 0)) return null;
   const now = new Date().toISOString();
   let e;
   if (sheet.entry) {
@@ -730,7 +775,53 @@ async function saveSheet() {
   }
   sortEntries();
   await db.put('entries', e);
-  closeSheet(); render();
+  return e;
+}
+
+/**
+ * A payment the app recorded by itself was corrected: from now on, record the new amount
+ * (rent going up, a phone bill that changes). Only the latest payment speaks for the next one,
+ * and the toast offers to keep the change to this payment alone.
+ */
+async function followRecurring(before, after) {
+  if (!before.recurringId || before.amount === after.amount) return;
+  const item = state.recurring.find((r) => r.id === before.recurringId);
+  if (!item || item.amount === after.amount) return;
+  const latest = state.entries.filter((x) => x.recurringId === item.id).reduce((m, x) => (x.date > m ? x.date : m), '');
+  if (after.date < latest) return;
+  const old = item.amount;
+  const put = async (amount) => {
+    const next = { ...state.recurring.find((r) => r.id === item.id), amount, updatedAt: new Date().toISOString() };
+    state.recurring = state.recurring.map((r) => (r.id === item.id ? next : r));
+    await db.put('recurring', next);
+    render();
+  };
+  await put(after.amount);
+  toast(`${item.name}は次回から ${yen(after.amount)}`, { label: '今回だけ', run: () => put(old) });
+}
+
+/** Turn a record into a monthly payment: the recurring sheet opens, filled in from the record. */
+let converting = false;
+async function makeRecurring() {
+  if (!sheet?.entry || converting) return;
+  converting = true;
+  try {
+    const e = await writeSheetEntry(); // keep any change made in the sheet first
+    if (!e) return;
+    const cat = catById(e.categoryId);
+    const fixed = cat?.kind === 'fixed';
+    const kind = fixed && cat.id !== 'subscriptions' ? 'fixed' : 'subscription';
+    const day = Number(e.date.slice(8, 10));
+    // The next payment still to come: never post past months on its own.
+    let next = advance(e.date, 'monthly', day);
+    while (next <= today()) next = advance(next, 'monthly', day);
+    render();
+    openRecurringSheet(null, {
+      name: e.memo || catName(e.categoryId), amount: e.amount, cycle: 'monthly', anchorDay: day, nextDate: next,
+      categoryId: fixed ? e.categoryId : 'subscriptions', tag: e.tag ?? 'need', kind,
+      remindDaysBefore: kind === 'subscription' ? 3 : null,
+    });
+  } finally { converting = false; }
 }
 
 async function deleteEntry() {
@@ -745,7 +836,7 @@ async function deleteEntry() {
 }
 
 async function quickAdd(i) {
-  const f = sheet?.favs?.[i];
+  const f = sheet?.quick?.[i];
   if (!f) return;
   const now = new Date().toISOString();
   const e = {
@@ -1129,6 +1220,8 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'close') closeSheet();
   else if (a === 'save') once(saveSheet);
   else if (a === 'delete') deleteEntry();
+  else if (a === 'make-recurring') makeRecurring();
+  else if (a === 'start-on-record') { state.settings.startOnRecord = !startOnRecord(); await saveSettings(); render(); }
   else if (a === 'key') {
     if (el.dataset.key === '=' && !isCalculation(sheet.amount)) once(saveSheet);
     else pressKey(el.dataset.key);
@@ -1247,11 +1340,18 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === 'Enter') once(saveSheet);
 });
 
-// Refresh "today" when the app comes back after midnight.
+// Most visits are to record something, so the app starts on the record sheet (Settings can turn this off):
+// on launch, and when it comes back after a few minutes away, the way iPhone resumes a web app.
+const AWAY_MS = 3 * 60 * 1000;
+let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden || sheet || rsheet || csheet || ysheet) return;
-  await postRecurring();
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (sheet || rsheet || csheet || ysheet) return;
+  await postRecurring(); // and refresh "today": it may be past midnight
+  const record = startOnRecord() && state.entries.length > 0 && hiddenAt > 0 && Date.now() - hiddenAt >= AWAY_MS;
+  if (record) { state.tab = 'today'; state.settingsView = 'main'; }
   render();
+  if (record && !(sheet || rsheet || csheet || ysheet)) openSheet(null);
 });
 
 // ---------- boot ----------
@@ -1259,6 +1359,7 @@ document.addEventListener('visibilitychange', async () => {
   await load();
   applyTheme();
   render();
+  if (startOnRecord() && state.entries.length > 0) openSheet(null);
   db.persist();
   setTimeout(offerDuplicateCleanup, 400);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {

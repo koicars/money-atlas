@@ -5,11 +5,11 @@ import { monthly } from './recurring.js';
 const DAY = 864e5;
 
 /**
- * Combinations the user records again and again (same category, amount and memo) in the
- * last `days` days, most frequent first. They become one-tap buttons in the record sheet.
- * Entries posted by recurring items are left out: those record themselves.
+ * Every combination of category, amount and memo recorded in the last `days` days, with how
+ * often and how recently, most frequent first. Entries posted by recurring items are left out:
+ * those record themselves.
  */
-export function favourites(entries, today, { days = 90, min = 3, limit = 6 } = {}) {
+export function combos(entries, today, { days = 90 } = {}) {
   const since = new Date(new Date(today + 'T00:00:00').getTime() - days * DAY).toISOString().slice(0, 10);
   const groups = new Map();
   for (const e of entries) {
@@ -22,13 +22,27 @@ export function favourites(entries, today, { days = 90, min = 3, limit = 6 } = {
     groups.set(key, g);
   }
   return [...groups.values()]
-    .filter((g) => g.count >= min)
     .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
-    .slice(0, limit)
     .map(({ tags, ...g }) => {
       const tag = Object.entries(tags).sort((a, b) => b[1] - a[1])[0][0];
       return { ...g, tag: tag === 'none' ? null : tag };
     });
+}
+
+/** The usual ones: combinations recorded at least `min` times. They become one-tap buttons in the record sheet. */
+export function favourites(entries, today, { days = 90, min = 3, limit = 6 } = {}) {
+  return combos(entries, today, { days }).filter((g) => g.count >= min).slice(0, limit);
+}
+
+/**
+ * While an amount is being typed: the recent combinations whose amount starts with the digits
+ * typed so far (typing 7 offers ¥750 食費), used at least `min` times, most frequent first.
+ * `pool` is the result of combos().
+ */
+export function byAmount(pool, typed, { min = 2, limit = 6 } = {}) {
+  const t = String(typed);
+  if (!/^[1-9]\d*$/.test(t)) return [];
+  return pool.filter((g) => g.count >= min && String(g.amount).startsWith(t)).slice(0, limit);
 }
 
 /** The year at a glance: totals, NEED/GROW/WASTE, the previous year, top categories, subscriptions per year. */
