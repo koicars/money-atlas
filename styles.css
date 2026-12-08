@@ -334,6 +334,7 @@ a { color: var(--brand-ink); }
 .share-bar span { display: block; height: 100%; border-radius: 2px; background: var(--c-line); }
 .share-bar span.fixed { background: var(--c-soft); }
 .share-bar span.over { background: var(--c-waste); }
+.share-bar span.grow { background: var(--c-grow); }
 
 .cat-trend { position: relative; height: 160px; margin-top: 10px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; align-items: end; border-bottom: 1px solid var(--hairline); }
 .cat-trend .bar { display: block; border-radius: 4px 4px 0 0; background: var(--c-soft); }

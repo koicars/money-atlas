@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.2';
+const VERSION = '0.15.3';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -694,11 +694,15 @@ function viewRecurring() {
       const days = daysUntil(r.nextDate, t);
       const soon = r.active && r.remindDaysBefore != null && days <= r.remindDaysBefore;
       const when = !r.active ? '休止中' : soon ? `<span class="tag-waste">${days === 0 ? '今日' : `あと${days}日で`}更新</span>` : `次回 ${dateLabel(r.nextDate)}`;
-      const open = `<span class="main"><span class="title">${r.categoryId ? ico(r.categoryId) : ''}${esc(r.name)}</span><span class="sub">${when} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}</span></span>
+      // Same icon tile as the records: GROW and WASTE coloured, NEED plain.
+      const tag = kind !== 'savings' && (r.tag === 'grow' || r.tag === 'waste') ? r.tag : '';
+      const icon = kind === 'savings' ? 'piggy' : catIcon(r.categoryId);
+      const open = `<span class="tile-icon${tag ? ' ' + tag : ''}" ${tag ? `role="img" aria-label="${TAG_LABEL[tag]}"` : 'aria-hidden="true"'}>${iconSvg(icon, 18)}</span>
+        <span class="main stack"><span class="title">${esc(r.name)}</span><span class="sub">${when} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}</span></span>
         <span class="amount">${yen(r.amount)}</span>`;
       // Subscriptions come and go with use, so they get a switch on the row itself.
-      if (kind !== 'subscription') return `<button class="row" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>`;
-      return `<div class="row sw-row${r.active ? '' : ' paused'}">
+      if (kind !== 'subscription') return `<button class="row entry-row" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>`;
+      return `<div class="row entry-row sw-row${r.active ? '' : ' paused'}">
         <button class="sw-open" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>
         <button class="sw-btn" role="switch" aria-checked="${r.active}" aria-label="${esc(r.name)}を${r.active ? '休止する' : '再開する'}" data-action="r-switch" data-id="${esc(r.id)}"><span class="switch"></span></button>
       </div>`;
@@ -725,7 +729,7 @@ function viewRecurring() {
         <button class="row plain share-row" data-action="r-edit" data-id="${esc(r.id)}">
           <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">月 ${yen(monthly(r))}</span></span>
           <span class="amount">${yen(year)}</span>
-          <span class="share-bar" aria-hidden="true"><span style="width:${((year / max) * 100).toFixed(1)}%"></span></span>
+          <span class="share-bar" aria-hidden="true"><span class="${r.tag === 'grow' ? 'grow' : r.tag === 'waste' ? 'over' : ''}" style="width:${((year / max) * 100).toFixed(1)}%"></span></span>
         </button>`).join('')}</section>`;
     })()}
     ${ideas.length ? `<div class="section-head"><span>履歴から見つけました</span></div><section class="group">${ideaRows}</section>` : ''}
