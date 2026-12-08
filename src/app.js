@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.14.1';
+const VERSION = '0.15.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -527,7 +527,7 @@ function budgetCategoryRows() {
   const itemsOf = (id) => state.recurring.filter((r) => r.categoryId === id).sort((a, b) => (a.active === b.active ? a.nextDate.localeCompare(b.nextDate) : a.active ? -1 : 1));
   const subRows = (c) => itemsOf(c.id).map((r) => `
     <button class="row plain sub-row" data-action="r-edit" data-id="${esc(r.id)}">
-      <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">${r.active ? `次回 ${dateLabel(r.nextDate)} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}` : '停止中'}</span></span>
+      <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">${r.active ? `次回 ${dateLabel(r.nextDate)} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}` : '休止中'}</span></span>
       <span class="amount">${yen(r.amount)}</span>
     </button>`).join('');
   const addBtn = (c, label) => `<button class="${label ? 'btn tinted add-recurring' : 'icon-btn add-recurring-icon'}" data-action="r-new-cat" data-cat="${esc(c.id)}" aria-label="${esc(c.name)}に定期支出を追加">${label || ICON.plus}</button>`;
@@ -673,6 +673,7 @@ function viewRecurring() {
   const active = state.recurring.filter((r) => r.active);
   const sum = (kind) => active.filter((r) => r.kind === kind).reduce((s, r) => s + monthly(r), 0);
   const fixed = sum('fixed'), subs = sum('subscription'), savings = sum('savings');
+  const paused = state.recurring.filter((r) => !r.active && r.kind === 'subscription').reduce((s, r) => s + monthly(r), 0);
   const subsYear = active.filter((r) => r.kind === 'subscription').reduce((s, r) => s + (r.cycle === 'yearly' ? r.amount : r.amount * 12), 0);
 
   const dismissed = new Set(state.settings.dismissed ?? []);
@@ -691,10 +692,15 @@ function viewRecurring() {
     return `<div class="section-head"><span>${KIND_LABEL[kind]}</span></div><section class="group">${items.map((r) => {
       const days = daysUntil(r.nextDate, t);
       const soon = r.active && r.remindDaysBefore != null && days <= r.remindDaysBefore;
-      const when = !r.active ? '停止中' : soon ? `<span class="tag-waste">${days === 0 ? '今日' : `あと${days}日で`}更新</span>` : `次回 ${dateLabel(r.nextDate)}`;
-      return `<button class="row" data-action="r-edit" data-id="${esc(r.id)}">
-        <span class="main"><span class="title">${r.categoryId ? ico(r.categoryId) : ''}${esc(r.name)}</span><span class="sub">${when} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}</span></span>
-        <span class="amount">${yen(r.amount)}</span></button>`;
+      const when = !r.active ? '休止中' : soon ? `<span class="tag-waste">${days === 0 ? '今日' : `あと${days}日で`}更新</span>` : `次回 ${dateLabel(r.nextDate)}`;
+      const open = `<span class="main"><span class="title">${r.categoryId ? ico(r.categoryId) : ''}${esc(r.name)}</span><span class="sub">${when} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}</span></span>
+        <span class="amount">${yen(r.amount)}</span>`;
+      // Subscriptions come and go with use, so they get a switch on the row itself.
+      if (kind !== 'subscription') return `<button class="row" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>`;
+      return `<div class="row sw-row${r.active ? '' : ' paused'}">
+        <button class="sw-open" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>
+        <button class="sw-btn" role="switch" aria-checked="${r.active}" aria-label="${esc(r.name)}を${r.active ? '休止する' : '再開する'}" data-action="r-switch" data-id="${esc(r.id)}"><span class="switch"></span></button>
+      </div>`;
     }).join('')}</section>`;
   };
 
@@ -708,6 +714,7 @@ function viewRecurring() {
         <span>固定費<b>${yen(fixed)}</b></span><span>サブスク<b>${yen(subs)}</b></span><span>先取り貯蓄<b>${yen(savings)}</b></span>
       </div>
       ${subsYear ? `<p class="note" style="padding:12px 0 0">サブスクを1年にすると <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
+      ${paused ? `<p class="note" style="padding:6px 0 0">休止中のサブスクで <b class="tag-grow">月 ${yen(paused)}</b> 浮いています</p>` : ''}
     </section>
     ${(() => {
       const subsList = active.filter((r) => r.kind === 'subscription').map((r) => ({ r, year: monthly(r) * 12 })).sort((a, b) => b.year - a.year);
@@ -1129,7 +1136,7 @@ function recurringMarkup() {
       ${r.isNew ? '' : `
       <section class="group" style="margin-top:20px">
         ${r.kind === 'savings' ? '' : '<button class="row plain" data-action="r-ics"><span class="main stack"><span class="title" style="color:var(--brand-ink)">カレンダーに追加</span><span class="sub">更新前に iPhone のカレンダーから通知が届きます</span></span></button>'}
-        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? '一時停止する' : '再開する'}</span><span class="sub">${r.active ? '解約したときなど。過去の記録は残ります' : '次の支払日から再び記録します'}</span></span></button>
+        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? '休止する' : '再開する'}</span><span class="sub">${r.active ? '使わない月や解約したとき。過去の記録は残ります' : resumeNote(r)}</span></span></button>
         <button class="row plain" data-action="r-delete"><span class="main stack"><span class="title tag-waste">削除</span><span class="sub">過去の記録は残ります</span></span></button>
       </section>`}
     </div>`;
@@ -1184,15 +1191,39 @@ async function deleteRecurring() {
   closeSheet(); render(); toast('削除しました');
 }
 
-async function toggleRecurring() {
-  const item = { ...state.recurring.find((x) => x.id === rsheet.id), active: !rsheet.active, updatedAt: new Date().toISOString() };
-  // Resuming: never back-post the months it was paused.
-  if (item.active && item.nextDate < today()) {
-    while (item.nextDate < today()) item.nextDate = advance(item.nextDate, item.cycle, item.anchorDay);
+/**
+ * Pause or resume a recurring item.
+ * Paused: nothing is recorded, and it leaves the monthly totals; its next date is kept.
+ * Resumed before that date (the paid period has not run out): carry on as if nothing happened.
+ * Resumed after it: a subscription starts again today, so today's payment is recorded and the
+ * renewal day moves to today; a bill just carries on from its next date, never back-posting.
+ */
+async function setRecurringActive(id, on) {
+  const t = today();
+  const item = { ...state.recurring.find((x) => x.id === id), active: on, updatedAt: new Date().toISOString() };
+  let charged = false;
+  if (on && item.nextDate < t) {
+    if (item.kind === 'subscription') { item.nextDate = t; item.anchorDay = Number(t.slice(8, 10)); charged = true; }
+    else while (item.nextDate < t) item.nextDate = advance(item.nextDate, item.cycle, item.anchorDay);
   }
   state.recurring = state.recurring.map((x) => (x.id === item.id ? item : x));
   await db.put('recurring', item);
-  closeSheet(); render(); toast(item.active ? '再開しました' : '一時停止しました');
+  if (charged) await postRecurring();
+  render();
+  if (!on) toast(item.kind === 'subscription' ? '休止しました。サービス側の解約もお忘れなく' : '休止しました');
+  else toast(charged ? `再開しました。今日の ${yen(item.amount)} を記録しました` : '再開しました');
+}
+
+/** What resuming will do, shown under 再開する. */
+function resumeNote(r) {
+  if (r.nextDate >= today()) return `${dateLabel(r.nextDate)}の支払いから再び記録します`;
+  return r.kind === 'subscription' ? '今日の支払いを記録して、今日から毎月にします' : '次の支払日から再び記録します';
+}
+
+async function toggleRecurring() {
+  const id = rsheet.id, on = !rsheet.active;
+  closeSheet();
+  await setRecurringActive(id, on);
 }
 
 function addToCalendar() {
@@ -1458,6 +1489,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'r-save') once(saveRecurring);
   else if (a === 'r-delete') deleteRecurring();
   else if (a === 'r-toggle') toggleRecurring();
+  else if (a === 'r-switch') { const r = state.recurring.find((x) => x.id === el.dataset.id); if (r) setRecurringActive(r.id, !r.active); }
   else if (a === 'r-ics') addToCalendar();
   else if (a === 'quick') once(() => quickAdd(Number(el.dataset.i)));
   else if (a === 'year-review') openYearReview(Number(el.dataset.year));

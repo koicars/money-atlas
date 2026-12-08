@@ -432,6 +432,11 @@ a { color: var(--brand-ink); }
 [aria-checked="true"] > .switch { background: var(--brand); }
 [aria-checked="true"] > .switch::after { transform: translateX(20px); }
 .row[role="switch"] { min-height: 48px; }
+/* Recurring: a subscription row opens on the left, switches on the right */
+.sw-row { padding-right: 12px; }
+.sw-row .sw-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; }
+.sw-row .sw-btn { display: flex; align-items: center; padding: 6px 0 6px 4px; border: none; background: none; }
+.sw-row.paused .sw-open { opacity: .5; }
 
 /* Toast: centred across the full width (left: 50% halved the room it could use, so short lines wrapped). */
 .toast { left: 16px; right: 16px; width: max-content; margin: 0 auto; transform: none; }
