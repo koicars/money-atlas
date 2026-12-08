@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.11.1';
+const VERSION = '0.11.2';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -136,7 +136,7 @@ const saveSettings = () => db.setKV('settings', state.settings);
 function viewToday() {
   const t = today();
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, today: t });
-  // No title: the page opens on two numbers, then the records.
+  // The page opens on two numbers, then the records.
   // Left, the point of the app: how much of the money goes to growing (a year, so one big purchase does not swing it).
   const g = growShare(state.entries, monthOf(t));
   const before = growShare(state.entries, addMonths(monthOf(t), -12));
@@ -177,7 +177,8 @@ function viewToday() {
       </button>
     </section>` : '';
   return `
-    <h1 class="sr-only">Home</h1>
+    <div class="topbar"></div>
+    <h1 class="large-title">Home</h1>
     <div class="home-tiles">${grow}${allowance}</div>
     ${renewal}
     ${list}`;
