@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.4';
+const VERSION = '0.15.5';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -718,7 +718,7 @@ function viewRecurring() {
       <div class="legend">
         <span>固定費<b>${yen(fixed)}</b></span><span>サブスク<b>${yen(subs)}</b></span><span>先取り貯蓄<b>${yen(savings)}</b></span>
       </div>
-      ${subsYear ? `<p class="note" style="padding:12px 0 0">サブスクを1年にすると <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
+      ${subsYear ? `<p class="note" style="padding:12px 0 0">サブスク費を一年に換算すると <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
       ${paused ? `<p class="note" style="padding:6px 0 0">休止中のサブスクで <b class="tag-grow">月 ${yen(paused)}</b> 浮いています</p>` : ''}
     </section>
     ${(() => {
