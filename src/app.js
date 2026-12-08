@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.5';
+const VERSION = '0.15.6';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -673,7 +673,7 @@ function viewRecurring() {
   const active = state.recurring.filter((r) => r.active);
   const sum = (kind) => active.filter((r) => r.kind === kind).reduce((s, r) => s + monthly(r), 0);
   const fixed = sum('fixed'), subs = sum('subscription'), savings = sum('savings');
-  const paused = state.recurring.filter((r) => !r.active && r.kind === 'subscription').reduce((s, r) => s + monthly(r), 0);
+  const paused = state.recurring.filter((r) => !r.active && r.kind === 'subscription').reduce((s, r) => s + (r.cycle === 'yearly' ? r.amount : r.amount * 12), 0);
   const subsYear = active.filter((r) => r.kind === 'subscription').reduce((s, r) => s + (r.cycle === 'yearly' ? r.amount : r.amount * 12), 0);
 
   const dismissed = new Set(state.settings.dismissed ?? []);
@@ -719,7 +719,7 @@ function viewRecurring() {
         <span>固定費<b>${yen(fixed)}</b></span><span>サブスク<b>${yen(subs)}</b></span><span>先取り貯蓄<b>${yen(savings)}</b></span>
       </div>
       ${subsYear ? `<p class="note" style="padding:12px 0 0">サブスク費を一年に換算すると <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
-      ${paused ? `<p class="note" style="padding:6px 0 0">休止中のサブスクで <b class="tag-grow">月 ${yen(paused)}</b> 浮いています</p>` : ''}
+      ${paused ? `<p class="note" style="padding:6px 0 0">休止中のサブスクで <b class="tag-grow">年換算 ${yen(paused)}</b> 浮いています</p>` : ''}
     </section>
     ${(() => {
       const subsList = active.filter((r) => r.kind === 'subscription').map((r) => ({ r, year: monthly(r) * 12 })).sort((a, b) => b.year - a.year);
@@ -1107,23 +1107,6 @@ function yearMarkup() {
 // ---------- recurring sheet ----------
 let rsheet = null; // a draft recurring item being edited, plus { isNew, originalCategory }
 
-/** Names people often register, so a new item is one tap plus the amount. Prices change, so no amounts. */
-const COMMON_RECURRING = [
-  ['家賃', 'fixed', 'housing'], ['電気', 'fixed', 'utilities'], ['ガス', 'fixed', 'utilities'], ['水道', 'fixed', 'utilities'],
-  ['スマホ', 'fixed', 'phone'], ['ネット回線', 'fixed', 'phone'], ['保険', 'fixed', 'insurance'],
-  ['Netflix', 'subscription'], ['Amazon プライム', 'subscription'], ['Spotify', 'subscription'], ['Apple Music', 'subscription'],
-  ['YouTube Premium', 'subscription'], ['iCloud+', 'subscription'], ['Disney+', 'subscription'], ['U-NEXT', 'subscription'],
-  ['ChatGPT', 'subscription', 'subscriptions', 'grow'], ['Kindle Unlimited', 'subscription', 'subscriptions', 'grow'],
-];
-
-function commonChips() {
-  const have = new Set(state.recurring.map((x) => x.name.trim().toLowerCase()));
-  const left = COMMON_RECURRING.map((c, i) => [c, i]).filter(([[n]]) => !have.has(n.toLowerCase()));
-  if (!left.length) return '';
-  return `<div class="section-head" style="padding-left:4px"><span>よくあるもの</span></div>
-      <div class="chips common" style="padding-top:0">${left.map(([[n], i]) => `<button class="chip" data-action="r-common" data-i="${i}" aria-pressed="${rsheet.name === n}">${esc(n)}</button>`).join('')}</div>`;
-}
-
 function openRecurringSheet(item, draft = null) {
   const base = item ?? {
     name: '', amount: 0, cycle: 'monthly', nextDate: '', categoryId: 'subscriptions',
@@ -1158,7 +1141,6 @@ function recurringMarkup() {
         <div class="field-row"><label for="r-amount">金額</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
         <div class="field-row"><label for="r-date">${r.isNew ? '初回の支払日' : '次の支払日'}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
       </section>
-      ${r.isNew ? commonChips() : ''}
       <div class="section-head" style="padding-left:4px"><span>種類</span></div>
       ${seg('r-kind', r.kind, [['fixed', '固定費'], ['subscription', 'サブスク'], ['savings', '先取り貯蓄']])}
       <div class="section-head" style="padding-left:4px"><span>くり返し</span></div>
@@ -1518,14 +1500,6 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'r-kind') { rsheet.kind = el.dataset.v; if (rsheet.kind === 'fixed' && rsheet.remindDaysBefore === 3) rsheet.remindDaysBefore = null; refreshRecurringSheet(); }
   else if (a === 'r-cycle') { rsheet.cycle = el.dataset.v; refreshRecurringSheet(); }
   else if (a === 'r-cat') { rsheet.categoryId = el.dataset.cat; refreshRecurringSheet(); }
-  else if (a === 'r-common') {
-    const [name, kind, cat = 'subscriptions', tag = 'need'] = COMMON_RECURRING[Number(el.dataset.i)];
-    // Bills go under 水道・光熱 where it exists (new installs); older category sets file them under 住まい.
-    const categoryId = catById(cat) && !catById(cat).archived ? cat : kind === 'fixed' ? 'housing' : 'subscriptions';
-    Object.assign(rsheet, { name, kind, categoryId, tag, remindDaysBefore: kind === 'fixed' ? null : 3 });
-    refreshRecurringSheet();
-    const amount = $('#r-amount'); if (amount && !rsheet.amountText) amount.focus();
-  }
   else if (a === 'r-tag') { rsheet.tag = el.dataset.v; refreshRecurringSheet(); }
   else if (a === 'r-remind') { rsheet.remindDaysBefore = el.dataset.v === 'none' ? null : Number(el.dataset.v); refreshRecurringSheet(); }
   else if (a === 'r-save') once(saveRecurring);
