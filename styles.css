@@ -446,15 +446,19 @@ a { color: var(--brand-ink); }
 .home-tiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .home-tile.wide { width: 100%; }
 .home-tile .t-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; }
-/* GROW ← | NEED | → WASTE, centre fixed */
-.lean { display: block; width: 100%; margin-top: 2px; }
-.lean-bar { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--c-need); overflow: hidden; }
-.lean-bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface); }
-.lean-bar i { position: absolute; top: 0; bottom: 0; }
-.lean-bar .l-grow { right: 50%; background: var(--c-grow); border-radius: 5px 0 0 5px; }
-.lean-bar .l-waste { left: 50%; background: var(--c-waste); border-radius: 0 5px 5px 0; }
-.lean-legend { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.lean-legend > :last-child { text-align: right; }
+/* GROW | NEED | WASTE in proportion: this year, then last year */
+.home-tile .t-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.home-tile .t-change { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.home-tile .t-change.up { color: var(--grow); }
+.home-tile .t-change.down { color: var(--waste); }
+.mix { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 2px; }
+.mix-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.mix-k { flex: 0 0 auto; width: 4.2em; font-size: 12px; color: var(--ink-soft); }
+.mix-bar { flex: 1; display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; }
+.mix-row + .mix-row .mix-bar { height: 8px; opacity: .55; }
+.mix-bar i { display: block; flex-shrink: 0; }
+.mix-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; width: 100%; margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.mix-legend .dot { display: inline-block; width: 8px; height: 8px; margin: 0 5px 1px 0; border-radius: 50%; vertical-align: middle; }
 .home-tile.row-tile { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
 .home-tile .t-main { display: flex; flex-direction: column; min-width: 0; }
 .home-tile .t-main .t-value { margin-bottom: 0; }
@@ -489,6 +493,8 @@ a { color: var(--brand-ink); }
 @media (max-width: 360px) {
   .home-tile { padding: 11px 12px 12px; }
   .home-tile .t-value { font-size: 28px; }
+  .mix-legend { font-size: 11px; gap: 4px 6px; }
+  .mix-legend .dot { display: none; }
 }
 
 /* Safari (not on the Home Screen): one quiet card until it is closed. */

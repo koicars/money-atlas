@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.14.0';
+const VERSION = '0.14.1';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -149,23 +149,33 @@ function viewToday() {
   const g = growShare(state.entries, monthOf(t), fixedIds);
   const before = growShare(state.entries, addMonths(monthOf(t), -12), fixedIds);
   const pct = (x) => (x * 100).toFixed(1);
-  // GROW on the left, WASTE on the right, NEED the quiet middle. The bar keeps its
-  // centre fixed, so the eye reads one thing: which way the year leans.
-  // Each half spans 0–50%, so GROW and WASTE share one scale.
-  const half = (x) => Math.min(x ?? 0, 0.5) * 100;
-  const need = g.share === null ? null : Math.max(0, 1 - g.share - g.wasteShare);
+  // One honest bar per year, GROW | NEED | WASTE in proportion, this year above last year,
+  // so the change reads without a scale to learn. The big number is the one that matters.
+  const parts = (x) => {
+    const need = Math.max(0, 1 - x.share - x.wasteShare);
+    // a share above zero always gets a sliver, so a small WASTE is still seen
+    const w = (v) => (v > 0 ? `max(3px, ${(v * 100).toFixed(2)}%)` : '0');
+    return { need, bar: `<span class="mix-bar"><i class="seg-grow" style="width:${w(x.share)}"></i><i class="seg-need" style="flex:1"></i><i class="seg-waste" style="width:${w(x.wasteShare)}"></i></span>` };
+  };
+  let growBody = '<span class="t-sub">記録がたまると出ます</span>';
+  let growLabel = 'まだなし';
+  if (g.share !== null) {
+    const now = parts(g);
+    const diff = before.share !== null ? (g.share - before.share) * 100 : null;
+    const change = diff === null ? '' : `<span class="t-change ${diff >= 0 ? 'up' : 'down'}">1年前より ${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}pt</span>`;
+    const rows = before.share !== null
+      ? `<span class="mix-row"><span class="mix-k">直近1年</span>${now.bar}</span><span class="mix-row"><span class="mix-k">1年前</span>${parts(before).bar}</span>`
+      : `<span class="mix-row">${now.bar}</span>`;
+    growBody = `
+      <span class="t-line"><span class="t-value grow">${pct(g.share)}<span class="u">%</span></span>${change}</span>
+      <span class="mix" aria-hidden="true">${rows}</span>
+      <span class="mix-legend" aria-hidden="true"><span><i class="dot seg-grow"></i>GROW ${pct(g.share)}%</span><span><i class="dot seg-need"></i>NEED ${pct(now.need)}%</span><span><i class="dot seg-waste"></i>WASTE ${pct(g.wasteShare)}%</span></span>`;
+    growLabel = `自己投資 ${pct(g.share)}%、必要 ${pct(now.need)}%、無駄 ${pct(g.wasteShare)}%${diff === null ? '' : `、1年前より ${diff >= 0 ? 'プラス' : 'マイナス'}${Math.abs(diff).toFixed(1)}ポイント`}`;
+  }
   const grow = `
-    <button class="home-tile wide" data-action="tab" data-tab="report" aria-label="直近1年の割合。自己投資 ${g.share === null ? 'まだなし' : pct(g.share) + '%'}、必要 ${need === null ? '—' : pct(need) + '%'}、無駄 ${g.wasteShare === null ? '—' : pct(g.wasteShare) + '%'}。Insights を開く">
-      <span class="t-head"><span class="t-label"><i class="dot seg-grow"></i>自己投資</span><span class="t-sub">直近1年${before.share !== null ? ` · 1年前は ${pct(before.share)}%` : ''}</span></span>
-      <span class="t-value grow">${g.share === null ? '—' : `${pct(g.share)}<span class="u">%</span>`}</span>
-      <span class="lean" aria-hidden="true">
-        <span class="lean-bar"><i class="l-grow" style="width:${half(g.share)}%"></i><i class="l-waste" style="width:${half(g.wasteShare)}%"></i></span>
-        <span class="lean-legend">
-          <span class="tag-grow">GROW ${g.share === null ? '—' : pct(g.share) + '%'}</span>
-          <span>NEED ${need === null ? '—' : pct(need) + '%'}</span>
-          <span class="tag-waste">WASTE ${g.wasteShare === null ? '—' : pct(g.wasteShare) + '%'}</span>
-        </span>
-      </span>
+    <button class="home-tile wide" data-action="tab" data-tab="report" aria-label="直近1年の使い方。${growLabel}。Insights を開く">
+      <span class="t-head"><span class="t-label">自己投資の割合</span>${before.share === null ? '<span class="t-sub">直近1年</span>' : ''}</span>
+      ${growBody}
     </button>`;
   // Below, today's allowance: the number on the left, the month on the right.
   const allowance = s.budget > 0 ? `
