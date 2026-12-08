@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.0';
+const VERSION = '0.15.1';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -832,19 +832,20 @@ function sheetMarkup() {
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
       <button class="text-btn left" data-action="close">キャンセル</button>
-      <label class="date-chip" id="sheet-title" aria-label="日付">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}"></label>
+      <span class="sheet-title" id="sheet-title">${sheet.entry ? '記録を編集' : '記録する'}</span>
       <button class="text-btn strong right" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button>
     </div>
     <div class="sheet-body">
       ${hasQuickRow() ? `<div class="quick" role="group" aria-label="ワンタップで記録">${quickMarkup()}</div>` : ''}
       <div class="amount-display" aria-live="polite">${amountMarkup()}</div>
       <div class="amount-hint">${esc(sheetHint())}</div>
-      <div class="seg" role="group" aria-label="タグ">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
+      <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(c.name)}</span></button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="タグ" style="margin-top:10px">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       <section class="group" style="margin-top:10px">
+        <label class="field-row date-row"><span>日付</span><span class="date-chip">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}" aria-label="日付"></span></label>
         <div class="field-row"><label for="f-memo">内容</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="なし" autocomplete="off" enterkeyhint="done"></div>
       </section>
       <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small" data-action="memo" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div>
-      <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(c.name)}</span></button>`).join('')}</div>
       ${canMakeRecurring() ? `<button class="btn tinted block with-icon" style="margin-top:12px" data-action="make-recurring">${iconSvg('repeat', 17)}<span>毎月にする</span></button>` : ''}
       ${sheet.entry ? '<button class="btn danger block" style="margin-top:8px" data-action="delete">この記録を削除</button>' : ''}
     </div>

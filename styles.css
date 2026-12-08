@@ -395,6 +395,8 @@ a { color: var(--brand-ink); }
 /* Record sheet: the date sits in the title spot as a small chip; the native picker is laid over it. */
 .date-chip { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 12px; border-radius: 16px; background: var(--surface-2); font-size: 15px; font-weight: 600; color: var(--ink); }
 .date-chip svg { width: 14px; height: 14px; color: var(--ink-soft); }
+.date-row > span:first-child { flex-shrink: 0; font-size: 16px; }
+.date-row .date-chip { margin-left: auto; min-height: 40px; padding: 0; border-radius: 0; background: none; font-size: 16px; font-weight: 400; }
 .date-chip input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; margin: 0; -webkit-appearance: none; appearance: none; }
 .keypad.calc button.eq .k.save { font-size: 18px; letter-spacing: .04em; }
 .keypad.calc button.eq:disabled { opacity: .45; }
