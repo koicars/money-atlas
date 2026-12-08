@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.1';
+const VERSION = '0.15.2';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -688,7 +688,8 @@ function viewRecurring() {
 
   const section = (kind) => {
     const items = state.recurring.filter((r) => r.kind === kind).sort((a, b) => (a.active === b.active ? a.nextDate.localeCompare(b.nextDate) : a.active ? -1 : 1));
-    if (!items.length) return '';
+    // Each kind ends with its own add row, so a new item lands where it will be listed.
+    const add = `<button class="row plain add-row" data-action="r-new" data-kind="${kind}"><span class="main"><span class="title">＋ ${KIND_LABEL[kind]}を追加</span></span></button>`;
     return `<div class="section-head"><span>${KIND_LABEL[kind]}</span></div><section class="group">${items.map((r) => {
       const days = daysUntil(r.nextDate, t);
       const soon = r.active && r.remindDaysBefore != null && days <= r.remindDaysBefore;
@@ -701,11 +702,11 @@ function viewRecurring() {
         <button class="sw-open" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>
         <button class="sw-btn" role="switch" aria-checked="${r.active}" aria-label="${esc(r.name)}を${r.active ? '休止する' : '再開する'}" data-action="r-switch" data-id="${esc(r.id)}"><span class="switch"></span></button>
       </div>`;
-    }).join('')}</section>`;
+    }).join('')}${add}</section>`;
   };
 
   return `
-    <div class="topbar"><button class="icon-btn" data-action="r-new" aria-label="定期支出を追加">${ICON.plus}</button></div>
+    <div class="topbar"></div>
     <h1 class="large-title">Recurring</h1>
     <section class="group pad">
       <div class="hero-label">毎月の固定費とサブスク</div>
@@ -729,7 +730,7 @@ function viewRecurring() {
     })()}
     ${ideas.length ? `<div class="section-head"><span>履歴から見つけました</span></div><section class="group">${ideaRows}</section>` : ''}
     ${section('fixed')}${section('subscription')}${section('savings')}
-    ${state.recurring.length ? '' : '<div class="empty">家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。</div>'}
+    ${state.recurring.length ? '' : '<p class="note" style="padding:12px 4px 0">家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。</p>'}
 `;
 }
 let recurringIdeas = [];
@@ -1462,7 +1463,12 @@ document.addEventListener('click', async (ev) => {
     document.querySelector('.cat-trend')?.closest('section')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   else if (a === 'theme') { state.settings.theme = el.dataset.themeValue; applyTheme(); await saveSettings(); render(); }
-  else if (a === 'r-new') openRecurringSheet(null);
+  else if (a === 'r-new') {
+    const kind = el.dataset.kind ?? 'subscription';
+    const draft = kind === 'fixed' ? { kind, categoryId: 'housing', remindDaysBefore: null }
+      : kind === 'savings' ? { kind, categoryId: null, remindDaysBefore: null } : { kind };
+    openRecurringSheet(null, draft);
+  }
   else if (a === 'r-new-cat') {
     const cat = catById(el.dataset.cat);
     const sub = cat?.id === 'subscriptions';
