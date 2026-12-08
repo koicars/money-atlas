@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.9.4';
+const VERSION = '0.10.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -33,6 +33,8 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const yen = (n) => (n < 0 ? '−' : '') + '¥' + Math.abs(n).toLocaleString('ja-JP');
 const num = (n) => Math.abs(n).toLocaleString('ja-JP');
+/** For small tiles: a million yen or more as 万 (¥123.5万), so the figure stays whole. */
+const yenShort = (n) => (Math.abs(n) >= 1e6 ? `${n < 0 ? '−' : ''}¥${(Math.abs(n) / 1e4).toFixed(Math.abs(n) >= 1e7 ? 0 : 1)}万` : yen(n));
 const today = () => isoDate(new Date());
 const catById = (id) => state.categories.find((c) => c.id === id);
 const catName = (id) => catById(id)?.name ?? id;
@@ -135,14 +137,19 @@ function viewToday() {
   const t = today();
   const d = new Date();
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, today: t });
+  // The day's allowance gets the one coloured card; everything else stays quiet.
   const hero = s.budget > 0 ? `
-    <div class="hero-label">1日あたり</div>
-    <div class="hero-amount${s.today < 0 ? ' negative' : ''}"><span class="yen">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</div>
-    <div class="meter" role="img" aria-label="今月の予算の${Math.round(s.ratio * 100)}%を使用"><span style="width:${(s.ratio * 100).toFixed(1)}%"></span></div>
-    <div class="hero-foot"><span>今月の残り ${yen(s.left)}</span><span>あと${s.daysLeft}日</span></div>`
-    : `<div class="hero-label">1日あたり</div>
-    <p class="note" style="padding:8px 0 12px">毎月の予算を決めると、ここに1日あたりの金額が出ます。</p>
-    <button class="btn tinted" data-action="tab" data-tab="settings">予算を設定する</button>`;
+    <section class="today-card">
+      <div class="today-label">1日あたり</div>
+      <div class="today-amount${s.today < 0 ? ' negative' : ''}${num(s.today).length > 7 ? ' long' : ''}"><span class="yen">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</div>
+      <div class="today-meter" role="img" aria-label="今月の予算の${Math.round(s.ratio * 100)}%を使用"><span style="width:${(s.ratio * 100).toFixed(1)}%"></span></div>
+      <div class="today-foot"><span>今月の残り ${yen(s.left)}</span><span>あと${s.daysLeft}日</span></div>
+    </section>`
+    : `<section class="today-card">
+      <div class="today-label">1日あたり</div>
+      <p class="today-note">毎月の予算を決めると、ここに1日あたりの金額が出ます。</p>
+      <button class="btn primary" data-action="tab" data-tab="settings">予算を設定する</button>
+    </section>`;
 
   // Everything spent this month, with the fixed part shown separately so rent does not alarm.
   const month = monthOf(t);
@@ -154,31 +161,31 @@ function viewToday() {
     if (e.tag === 'grow') growTotal += e.amount;
     if (e.tag === 'waste') wasteTotal += e.amount;
   }
-  const monthBlock = `
-    <div class="month-total">
-      <span class="hero-label">今月の出費</span>
-      <span class="month-total-amount">${yen(monthTotal)}</span>
-    </div>
-    ${fixedTotal ? `<div class="hero-foot" style="margin-top:2px"><span>うち固定費・サブスク ${yen(fixedTotal)}</span></div>` : ''}
-    <div class="gw-line"><span><i class="dot seg-grow"></i>GROW ${yen(growTotal)}</span><span><i class="dot seg-waste"></i>WASTE ${yen(wasteTotal)}</span></div>`;
+  const stats = `
+    <div class="today-stats">
+      <div class="stat"><span class="stat-label">今月の出費</span><span class="stat-value">${yenShort(monthTotal)}</span>${fixedTotal ? `<span class="stat-sub">うち固定費 ${yenShort(fixedTotal)}</span>` : ''}</div>
+      <div class="stat"><span class="stat-label"><i class="dot seg-grow"></i>GROW</span><span class="stat-value">${yenShort(growTotal)}</span></div>
+      <div class="stat"><span class="stat-label"><i class="dot seg-waste"></i>WASTE</span><span class="stat-value">${yenShort(wasteTotal)}</span></div>
+    </div>`;
 
   const list = state.entries.length ? recentByDay() : '<section class="group"><div class="empty">まだ記録がありません。下の ＋ から記録できます。</div></section>';
   // The one time the app speaks up: money is about to leave on its own.
   const soon = upcoming(state.recurring, t);
   const renewal = soon.length ? `
-    <section class="group" style="margin-top:12px">
-      <button class="row plain" data-action="tab" data-tab="recurring">
-        <span class="main"><span class="title" style="max-width:none;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(soon[0].name)} が${soon[0].days === 0 ? '今日' : `あと${soon[0].days}日で`}更新</span>
-        ${soon.length > 1 ? `<span class="sub" style="flex:0 0 auto">ほか${soon.length - 1}件</span>` : ''}</span>
+    <section class="group renewal">
+      <button class="row plain entry-row" data-action="tab" data-tab="recurring">
+        <span class="tile-icon brand" aria-hidden="true">${iconSvg('repeat', 18)}</span>
+        <span class="main stack"><span class="title">${esc(soon[0].name)}</span><span class="sub soon">${soon[0].days === 0 ? '今日更新' : `あと${soon[0].days}日で更新`}${soon.length > 1 ? ` · ほか${soon.length - 1}件` : ''}</span></span>
         <span class="amount">${yen(soon[0].amount)}</span>
-        <span class="tag-need" aria-hidden="true">${ICON.right.replace('<svg', '<svg width="16" height="16"')}</span>
+        <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>` : '';
   return `
     <div class="topbar"></div>
-    <div class="eyebrow">${WD_EN[d.getDay()]}, ${d.getDate()}</div>
-    <h1 class="large-title">${MONTH_FULL[d.getMonth()]}</h1>
-    <section class="group pad">${hero}${monthBlock}</section>
+    <div class="eyebrow caps">${WD_EN[d.getDay()]}, ${MONTH_FULL[d.getMonth()]} ${d.getDate()}</div>
+    <h1 class="large-title">Today</h1>
+    ${hero}
+    ${stats}
     ${renewal}
     ${list}`;
 }
@@ -210,11 +217,12 @@ function shortDate(iso) {
 
 function entryRow(e) {
   const name = catName(e.categoryId);
-  // NEED is the usual case, so only GROW and WASTE get a dot.
-  const dot = e.tag === 'grow' || e.tag === 'waste' ? `<i class="dot seg-${e.tag}" role="img" aria-label="${TAG_LABEL[e.tag]}"></i>` : '';
+  // The icon tile carries the tag: NEED is the usual case, so only GROW and WASTE are coloured.
+  const tag = e.tag === 'grow' || e.tag === 'waste' ? e.tag : '';
   return `<button class="row entry-row" data-action="edit" data-id="${esc(e.id)}">
-    <span class="main"><span class="title">${ico(e.categoryId)}${esc(name)}</span><span class="sub">${e.memo ? esc(e.memo) : ''}</span></span>
-    <span class="amount">${dot}${yen(e.amount)}</span>
+    <span class="tile-icon${tag ? ' ' + tag : ''}" ${tag ? `role="img" aria-label="${TAG_LABEL[tag]}"` : 'aria-hidden="true"'}>${iconSvg(catIcon(e.categoryId), 18)}</span>
+    <span class="main stack"><span class="title">${esc(e.memo || name)}</span>${e.memo ? `<span class="sub">${esc(name)}</span>` : ''}</span>
+    <span class="amount">${yen(e.amount)}</span>
   </button>`;
 }
 
