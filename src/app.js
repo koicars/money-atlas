@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.12.0';
+const VERSION = '0.13.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -568,6 +568,7 @@ function viewBudget() {
 
 function viewSettings() {
   if (state.settingsView === 'budget') return viewBudget();
+  if (state.settingsView === 'help') return viewHelp();
   const themes = [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']];
   const lastBackup = state.settings.lastBackup ? dateLabel(state.settings.lastBackup.slice(0, 10)) : 'まだありません';
   return `
@@ -578,6 +579,13 @@ function viewSettings() {
       <button class="row plain" data-action="settings-view" data-view="budget">
         <span class="main"><span class="title">カテゴリと予算</span><span class="sub">カテゴリの名前・アイコン、毎月の予算</span></span>
         <span class="amount" style="font-weight:400;color:var(--ink-soft)">${yen(budgetTotals().total)}</span>
+        <span class="chev" aria-hidden="true">${ICON.right}</span>
+      </button>
+    </section>
+
+    <section class="group" style="margin-top:12px">
+      <button class="row plain" data-action="settings-view" data-view="help">
+        <span class="main"><span class="title">使い方</span><span class="sub">記録・タグ・Home の数字・定期の支払い</span></span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>
@@ -604,6 +612,31 @@ function viewSettings() {
       <div class="seg" role="group" aria-label="テーマ">${themes.map(([v, l]) => `<button data-action="theme" data-theme-value="${v}" aria-pressed="${state.settings.theme === v}">${l}</button>`).join('')}</div>
     </section>
     <p class="note">Money Atlas ${VERSION} · ${state.entries.length.toLocaleString('ja-JP')} 件の記録</p>`;
+}
+
+/** A short guide: what each part is for, in the order people meet them. */
+function viewHelp() {
+  const part = (title, body) => `<div class="section-head"><span>${title}</span></div><section class="group pad help">${body}</section>`;
+  return `
+    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}Settings</button></div>
+    <h1 class="large-title">使い方</h1>
+    <p class="help-lead">Money Atlas は、使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すためのアプリです。</p>
+    ${part('記録する', `<p>下の ＋ を押して、金額とカテゴリを選んで保存します。キーパッドは電卓にもなります（＋ − × ÷）。</p>
+      <p>よく使う組み合わせ（ランチ ¥580 など）は、金額を打つと候補に出るので、ワンタップで記録できます。</p>
+      <p>入力画面は、下にスワイプすると閉じます。記録は一覧で押すと直せます。</p>`)}
+    ${part('タグ', `<p><b class="tag-need">NEED</b>　暮らしに必要なもの。</p>
+      <p><b class="tag-grow">GROW</b>　自分を育てるもの（本、講座、学びの道具など）。自己投資です。</p>
+      <p><b class="tag-waste">WASTE</b>　あとから見てムダだったもの。正直に付けるほど、次に減らせます。</p>
+      <p>カテゴリごとに、最初に選ばれるタグを決めておけます（カテゴリと予算 → カテゴリ名を押す）。</p>`)}
+    ${part('Home の数字', `<p><b>自己投資</b>　直近1年に自分で選んで使ったお金のうち、GROW の割合です。家賃などの固定費は含めません。大きな買い物1回で揺れないよう、1年で見ます。</p>
+      <p><b>今日使える</b>　今月の予算の残りを、月末までの日数で割った金額から、今日使った分を引いたものです。予算は Settings の「カテゴリと予算」で決めます（1つの金額でも、カテゴリごとでも）。</p>`)}
+    ${part('定期の支払い', `<p>家賃、光熱費、サブスクなどを Recurring に登録すると、支払日に自動で記録されます。</p>
+      <p>サブスクは更新の数日前に Home でお知らせします。続けるか見直すきっかけにしてください。</p>
+      <p>先取り貯蓄は、支出には数えずに、毎月いくら未来に回しているかだけを表示します。</p>`)}
+    ${part('Insights', `<p>月ごとの使い方、今月のペース、カテゴリの内訳、GROW と WASTE の年ごとの移り変わりを見られます。</p>`)}
+    ${part('データ', `<p>データはこの端末の中だけにあり、どこにも送りません。そのぶん、端末をなくすと消えてしまいます。</p>
+      <p>Settings の「バックアップを書き出す」で、ときどき「ファイル」や AirDrop に残してください。30日以上バックアップがないと、Settings に点が付きます。</p>
+      <p>iPhone では、Safari の共有ボタンから「ホーム画面に追加」して使うと、データが消えにくくなります。</p>`)}`;
 }
 
 function viewRecurring() {
@@ -1002,6 +1035,23 @@ function yearMarkup() {
 // ---------- recurring sheet ----------
 let rsheet = null; // a draft recurring item being edited, plus { isNew, originalCategory }
 
+/** Names people often register, so a new item is one tap plus the amount. Prices change, so no amounts. */
+const COMMON_RECURRING = [
+  ['家賃', 'fixed', 'housing'], ['電気', 'fixed', 'utilities'], ['ガス', 'fixed', 'utilities'], ['水道', 'fixed', 'utilities'],
+  ['スマホ', 'fixed', 'phone'], ['ネット回線', 'fixed', 'phone'], ['保険', 'fixed', 'insurance'],
+  ['Netflix', 'subscription'], ['Amazon プライム', 'subscription'], ['Spotify', 'subscription'], ['Apple Music', 'subscription'],
+  ['YouTube Premium', 'subscription'], ['iCloud+', 'subscription'], ['Disney+', 'subscription'], ['U-NEXT', 'subscription'],
+  ['ChatGPT', 'subscription', 'subscriptions', 'grow'], ['Kindle Unlimited', 'subscription', 'subscriptions', 'grow'],
+];
+
+function commonChips() {
+  const have = new Set(state.recurring.map((x) => x.name.trim().toLowerCase()));
+  const left = COMMON_RECURRING.map((c, i) => [c, i]).filter(([[n]]) => !have.has(n.toLowerCase()));
+  if (!left.length) return '';
+  return `<div class="section-head" style="padding-left:4px"><span>よくあるもの</span></div>
+      <div class="chips common" style="padding-top:0">${left.map(([[n], i]) => `<button class="chip" data-action="r-common" data-i="${i}" aria-pressed="${rsheet.name === n}">${esc(n)}</button>`).join('')}</div>`;
+}
+
 function openRecurringSheet(item, draft = null) {
   const base = item ?? {
     name: '', amount: 0, cycle: 'monthly', nextDate: '', categoryId: 'subscriptions',
@@ -1035,6 +1085,7 @@ function recurringMarkup() {
         <div class="field-row"><label for="r-amount">金額</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
         <div class="field-row"><label for="r-date">${r.isNew ? '初回の支払日' : '次の支払日'}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
       </section>
+      ${r.isNew ? commonChips() : ''}
       <div class="section-head" style="padding-left:4px"><span>種類</span></div>
       ${seg('r-kind', r.kind, [['fixed', '固定費'], ['subscription', 'サブスク'], ['savings', '先取り貯蓄']])}
       <div class="section-head" style="padding-left:4px"><span>くり返し</span></div>
@@ -1365,6 +1416,14 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'r-kind') { rsheet.kind = el.dataset.v; if (rsheet.kind === 'fixed' && rsheet.remindDaysBefore === 3) rsheet.remindDaysBefore = null; refreshRecurringSheet(); }
   else if (a === 'r-cycle') { rsheet.cycle = el.dataset.v; refreshRecurringSheet(); }
   else if (a === 'r-cat') { rsheet.categoryId = el.dataset.cat; refreshRecurringSheet(); }
+  else if (a === 'r-common') {
+    const [name, kind, cat = 'subscriptions', tag = 'need'] = COMMON_RECURRING[Number(el.dataset.i)];
+    // Bills go under 水道・光熱 where it exists (new installs); older category sets file them under 住まい.
+    const categoryId = catById(cat) && !catById(cat).archived ? cat : kind === 'fixed' ? 'housing' : 'subscriptions';
+    Object.assign(rsheet, { name, kind, categoryId, tag, remindDaysBefore: kind === 'fixed' ? null : 3 });
+    refreshRecurringSheet();
+    const amount = $('#r-amount'); if (amount && !rsheet.amountText) amount.focus();
+  }
   else if (a === 'r-tag') { rsheet.tag = el.dataset.v; refreshRecurringSheet(); }
   else if (a === 'r-remind') { rsheet.remindDaysBefore = el.dataset.v === 'none' ? null : Number(el.dataset.v); refreshRecurringSheet(); }
   else if (a === 'r-save') once(saveRecurring);

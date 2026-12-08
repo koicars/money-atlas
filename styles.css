@@ -492,3 +492,10 @@ a { color: var(--brand-ink); }
 .search-field:focus-within { box-shadow: 0 0 0 2px var(--brand); }
 .rec-total { display: flex; justify-content: space-between; margin-top: 4px; font-size: 14px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .rec-total span:last-child { font-family: var(--font-num); font-size: 17px; font-weight: 700; color: var(--ink); }
+
+/* 使い方 */
+.help-lead { margin: 0 4px 4px; font-size: 15px; line-height: 1.6; color: var(--ink-soft); }
+.help p { margin: 0; font-size: 15px; line-height: 1.65; }
+.help p + p { margin-top: 8px; }
+.help b { font-weight: 600; }
+.help .tag-need { color: var(--ink-soft); }
