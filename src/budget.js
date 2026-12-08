@@ -101,3 +101,20 @@ export function tagTotals(entries, period) {
   }
   return out;
 }
+
+/**
+ * How much of all spending went to GROW over the `months` months ending with `month` (this month included).
+ * All spending counts, fixed costs too, the same way Insights shares out a month.
+ * @returns {{ grow:number, total:number, share:number|null }} share is null when nothing was spent.
+ */
+export function growShare(entries, month, months = 12) {
+  const from = addMonths(month, -(months - 1));
+  let grow = 0, total = 0;
+  for (const e of entries) {
+    const m = e.date.slice(0, 7);
+    if (m < from || m > month) continue;
+    total += e.amount;
+    if (e.tag === 'grow') grow += e.amount;
+  }
+  return { grow, total, share: total > 0 ? grow / total : null };
+}

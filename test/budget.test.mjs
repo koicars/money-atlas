@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals } from '../src/budget.js';
+import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare } from '../src/budget.js';
 
 const cats = [
   { id: 'food', kind: 'variable', carryover: 'reset' },
@@ -69,4 +69,17 @@ test('tag totals for a month and a year', () => {
   const entries = [e('2026-11-01', 'food', 100), e('2026-11-02', 'food', 50, 'waste'), e('2025-01-01', 'food', 7, 'grow'), e('2026-10-01', 'food', 9, null)];
   assert.deepEqual(tagTotals(entries, '2026-11'), { need: 100, grow: 0, waste: 50, none: 0, total: 150 });
   assert.equal(tagTotals(entries, '2026').total, 159);
+});
+
+test('GROW share over the last 12 months, this month included', () => {
+  const entries = [
+    { date: '2026-12-03', amount: 1000, tag: 'grow' },
+    { date: '2026-06-10', amount: 3000, tag: 'need' },
+    { date: '2026-01-01', amount: 1000, tag: null },
+    { date: '2025-12-31', amount: 9000, tag: 'grow' }, // 13 months back: left out
+    { date: '2027-01-01', amount: 9000, tag: 'grow' }, // after the month: left out
+  ];
+  assert.deepEqual(growShare(entries, '2026-12'), { grow: 1000, total: 5000, share: 0.2 });
+  assert.equal(growShare(entries, '2025-12').share, 1);
+  assert.equal(growShare([], '2026-12').share, null);
 });

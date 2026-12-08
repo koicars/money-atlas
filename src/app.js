@@ -2,14 +2,14 @@
 import * as db from './db.js';
 import { STARTER_CATEGORIES, FIXED_CATEGORIES, BUILTIN_ORDER, DEFAULT_ICONS, FALLBACK_ICON, SCHEMA_VERSION } from './model.js';
 import { decodeExpenseBook, importExpenseBook } from './import/expensebook.js';
-import { monthOf, isoDate, addMonths, budgetFor, carryInto, spentByCategory, todaySummary, tagTotals } from './budget.js';
+import { monthOf, isoDate, addMonths, budgetFor, carryInto, spentByCategory, todaySummary, tagTotals, growShare } from './budget.js';
 import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from './recurring.js';
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -135,38 +135,34 @@ const saveSettings = () => db.setKV('settings', state.settings);
 // ---------- screens ----------
 function viewToday() {
   const t = today();
-  const d = new Date();
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, today: t });
-  // The day's allowance gets the one coloured card; everything else stays quiet.
-  const hero = s.budget > 0 ? `
-    <section class="today-card">
-      <div class="today-label">1日あたり</div>
-      <div class="today-amount${s.today < 0 ? ' negative' : ''}${num(s.today).length > 7 ? ' long' : ''}"><span class="yen">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</div>
-      <div class="today-meter" role="img" aria-label="今月の予算の${Math.round(s.ratio * 100)}%を使用"><span style="width:${(s.ratio * 100).toFixed(1)}%"></span></div>
-      <div class="today-foot"><span>今月の残り ${yen(s.left)}</span><span>あと${s.daysLeft}日</span></div>
-    </section>`
-    : `<section class="today-card">
-      <div class="today-label">1日あたり</div>
-      <p class="today-note">毎月の予算を決めると、ここに1日あたりの金額が出ます。</p>
-      <button class="btn primary" data-action="tab" data-tab="settings">予算を設定する</button>
-    </section>`;
-
-  // Everything spent this month, with the fixed part shown separately so rent does not alarm.
-  const month = monthOf(t);
-  let monthTotal = 0, fixedTotal = 0, growTotal = 0, wasteTotal = 0;
-  for (const e of state.entries) {
-    if (!e.date.startsWith(month)) continue;
-    monthTotal += e.amount;
-    if (catById(e.categoryId)?.kind === 'fixed') fixedTotal += e.amount;
-    if (e.tag === 'grow') growTotal += e.amount;
-    if (e.tag === 'waste') wasteTotal += e.amount;
-  }
-  const stats = `
-    <div class="today-stats">
-      <div class="stat"><span class="stat-label">今月の出費</span><span class="stat-value">${yenShort(monthTotal)}</span>${fixedTotal ? `<span class="stat-sub">うち固定費 ${yenShort(fixedTotal)}</span>` : ''}</div>
-      <div class="stat"><span class="stat-label"><i class="dot seg-grow"></i>GROW</span><span class="stat-value">${yenShort(growTotal)}</span></div>
-      <div class="stat"><span class="stat-label"><i class="dot seg-waste"></i>WASTE</span><span class="stat-value">${yenShort(wasteTotal)}</span></div>
-    </div>`;
+  // No title: the page opens on two numbers, then the records.
+  // Left, the point of the app: how much of the money goes to growing (a year, so one big purchase does not swing it).
+  const g = growShare(state.entries, monthOf(t));
+  const before = growShare(state.entries, addMonths(monthOf(t), -12));
+  const pct = (x) => (x * 100).toFixed(1);
+  const grow = `
+    <button class="home-tile" data-action="tab" data-tab="report" aria-label="自己投資の割合、直近1年で${g.share === null ? 'まだなし' : pct(g.share) + '%'}。Insights を開く">
+      <span class="t-label"><i class="dot seg-grow"></i>自己投資</span>
+      <span class="t-value grow">${g.share === null ? '—' : `${pct(g.share)}<span class="u">%</span>`}</span>
+      <span class="t-sub">直近1年</span>
+      ${before.share !== null ? `<span class="t-sub">1年前は ${pct(before.share)}%</span>` : ''}
+    </button>`;
+  // Right, today's allowance, small: the record sheet shows it again at the moment of spending.
+  const allowance = s.budget > 0 ? `
+    <div class="home-tile">
+      <span class="t-label">今日使える</span>
+      <span class="t-value${s.today < 0 ? ' negative' : ''}${num(s.today).length > 6 ? ' long' : ''}"><span class="u">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</span>
+      <span class="t-sub">今月の残り ${yenShort(s.left)}</span>
+      <span class="t-sub">あと${s.daysLeft}日</span>
+    </div>`
+    : `
+    <button class="home-tile" data-action="tab" data-tab="settings">
+      <span class="t-label">今日使える</span>
+      <span class="t-value">—</span>
+      <span class="t-sub">毎月の予算を決めると出ます</span>
+      <span class="t-sub link">予算を設定する</span>
+    </button>`;
 
   const list = state.entries.length ? recentByDay() : '<section class="group"><div class="empty">まだ記録がありません。下の ＋ から記録できます。</div></section>';
   // The one time the app speaks up: money is about to leave on its own.
@@ -181,11 +177,8 @@ function viewToday() {
       </button>
     </section>` : '';
   return `
-    <div class="topbar"></div>
-    <div class="eyebrow caps">${WD_EN[d.getDay()]}, ${MONTH_FULL[d.getMonth()]} ${d.getDate()}</div>
-    <h1 class="large-title">Today</h1>
-    ${hero}
-    ${stats}
+    <h1 class="sr-only">Today</h1>
+    <div class="home-tiles">${grow}${allowance}</div>
     ${renewal}
     ${list}`;
 }
@@ -206,7 +199,6 @@ function recentByDay() {
 
 /** Date for list rows: "Sunday, 29" this month; "Fri, Oct 31" (plus the year for older years) otherwise. */
 const WD_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function shortDate(iso) {
   const t = today();
@@ -664,7 +656,7 @@ function sheetHint() {
   if (sheet.date !== today() || cat?.kind !== 'variable') return cat?.kind === 'sinking' ? '積立から使います' : '';
   const others = sheet.entry ? state.entries.filter((e) => e.id !== sheet.entry.id) : state.entries;
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: [...others, { date: sheet.date, categoryId: cat.id, amount }], today: today() });
-  return s.budget > 0 ? `記録後の1日あたり ${yen(s.today)}` : '';
+  return s.budget > 0 ? `記録後、今日使える ${yen(s.today)}` : '';
 }
 
 function sheetMarkup() {
