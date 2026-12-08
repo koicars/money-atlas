@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare } from '../src/budget.js';
+import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare, everydayBudget } from '../src/budget.js';
 
 const cats = [
   { id: 'food', kind: 'variable', carryover: 'reset' },
@@ -76,10 +76,22 @@ test('GROW share over the last 12 months, this month included', () => {
     { date: '2026-12-03', amount: 1000, tag: 'grow' },
     { date: '2026-06-10', amount: 3000, tag: 'need' },
     { date: '2026-01-01', amount: 1000, tag: null },
+    { date: '2026-02-01', amount: 80000, tag: 'need', categoryId: 'rent' }, // fixed: left out
     { date: '2025-12-31', amount: 9000, tag: 'grow' }, // 13 months back: left out
     { date: '2027-01-01', amount: 9000, tag: 'grow' }, // after the month: left out
   ];
-  assert.deepEqual(growShare(entries, '2026-12'), { grow: 1000, total: 5000, share: 0.2 });
+  assert.deepEqual(growShare(entries, '2026-12', new Set(['rent'])), { grow: 1000, total: 5000, share: 0.2 });
+  assert.equal(growShare(entries, '2026-12').total, 85000);
   assert.equal(growShare(entries, '2025-12').share, 1);
   assert.equal(growShare([], '2026-12').share, null);
+});
+
+test('one overall budget is used only while no category has its own', () => {
+  const categories = [{ id: 'food', kind: 'variable' }, { id: 'hobby', kind: 'variable' }, { id: 'rent', kind: 'fixed' }];
+  const month = '2026-12';
+  assert.equal(everydayBudget({ budget: { standard: {}, simple: 60000 }, categories, entries: [], month }), 60000);
+  assert.equal(everydayBudget({ budget: { standard: { food: 30000 }, simple: 60000 }, categories, entries: [], month }), 30000);
+  assert.equal(everydayBudget({ budget: { standard: {} }, categories, entries: [], month }), 0);
+  const s = todaySummary({ budget: { standard: {}, simple: 31000 }, categories, entries: [], today: '2026-12-01' });
+  assert.equal(s.today, 1000);
 });

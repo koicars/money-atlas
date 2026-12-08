@@ -1,6 +1,6 @@
 // Data behind the Insights charts. Pure functions over plain data, so they are easy to test.
 
-import { addMonths, budgetFor, carryInto, daysInMonth, spentByCategory } from './budget.js';
+import { addMonths, budgetFor, carryInto, daysInMonth, spentByCategory, everydayBudget } from './budget.js';
 import { monthly } from './recurring.js';
 
 /** The `n` months ending with `endMonth`, oldest first: [{ month, need, grow, waste, none, total }]. */
@@ -37,9 +37,7 @@ export function paceSeries({ entries, categories, budget, recurring = [], month,
   // Early in the month not every bill has been posted yet: use what is planned if larger.
   const planned = recurring.filter((r) => r.active && r.kind !== 'savings').reduce((s, r) => s + monthly(r), 0);
   const fixed = Math.max(fixedSpent, planned);
-  const variableBudget = categories
-    .filter((c) => c.kind === 'variable' && !c.archived)
-    .reduce((s, c) => s + budgetFor(budget, c.id, month) + carryInto(budget, c, entries, month), 0);
+  const variableBudget = everydayBudget({ budget, categories, entries, month });
 
   const isCurrent = today.startsWith(month);
   const lastDay = isCurrent ? Number(today.slice(8, 10)) : today > month ? days : 0;

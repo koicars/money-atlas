@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.11.2';
+const VERSION = '0.12.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -24,6 +24,9 @@ const state = {
   reportMonth: monthOf(new Date()),
   reportCat: null,
   settingsView: 'main',   // 'main' | 'budget'
+  homeView: 'main',       // 'main' | 'records'
+  recMonth: monthOf(new Date()),
+  recQuery: '',
   budgetMode: 'standard', // 'standard' | 'month'
   budgetMonth: monthOf(new Date()),
 };
@@ -69,6 +72,8 @@ function toast(msg, action = null) {
 
 const KEY_LETTERS = { '2': 'ABC', '3': 'DEF', '4': 'GHI', '5': 'JKL', '6': 'MNO', '7': 'PQRS', '8': 'TUV', '9': 'WXYZ' };
 const ICON = {
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   backspace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -134,12 +139,15 @@ const saveSettings = () => db.setKV('settings', state.settings);
 
 // ---------- screens ----------
 function viewToday() {
+  if (state.homeView === 'records') return viewRecords();
   const t = today();
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, today: t });
   // The page opens on two numbers, then the records.
-  // Left, the point of the app: how much of the money goes to growing (a year, so one big purchase does not swing it).
-  const g = growShare(state.entries, monthOf(t));
-  const before = growShare(state.entries, addMonths(monthOf(t), -12));
+  // Left, the point of the app: how much of the money spent by choice goes to growing
+  // (a year, so one big purchase does not swing it; fixed costs left out).
+  const fixedIds = new Set(state.categories.filter((c) => c.kind === 'fixed').map((c) => c.id));
+  const g = growShare(state.entries, monthOf(t), fixedIds);
+  const before = growShare(state.entries, addMonths(monthOf(t), -12), fixedIds);
   const pct = (x) => (x * 100).toFixed(1);
   const grow = `
     <button class="home-tile" data-action="tab" data-tab="report" aria-label="自己投資の割合、直近1年で${g.share === null ? 'まだなし' : pct(g.share) + '%'}。Insights を開く">
@@ -157,10 +165,10 @@ function viewToday() {
       <span class="t-sub">あと${s.daysLeft}日</span>
     </div>`
     : `
-    <button class="home-tile" data-action="tab" data-tab="settings">
+    <button class="home-tile" data-action="open-budget">
       <span class="t-label">今日使える</span>
       <span class="t-value">—</span>
-      <span class="t-sub">毎月の予算を決めると出ます</span>
+      <span class="t-sub">予算を決めると出ます</span>
       <span class="t-sub link">予算を設定する</span>
     </button>`;
 
@@ -176,12 +184,72 @@ function viewToday() {
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>` : '';
+  const more = state.entries.length ? `
+    <section class="group" style="margin-top:12px">
+      <button class="row plain" data-action="home-view" data-view="records">
+        <span class="main"><span class="title">すべての記録</span><span class="sub">月ごとに見る・探す</span></span>
+        <span class="chev" aria-hidden="true">${ICON.right}</span>
+      </button>
+    </section>` : '';
   return `
     <div class="topbar"></div>
     <h1 class="large-title">Home</h1>
+    ${installHint()}
     <div class="home-tiles">${grow}${allowance}</div>
     ${renewal}
-    ${list}`;
+    ${list}
+    ${more}`;
+}
+
+/**
+ * In Safari itself (not added to the Home Screen) the browser may clear the data of a site
+ * that has not been opened for a while. Say so once, until it is closed.
+ */
+function installHint() {
+  if (navigator.standalone !== false || state.settings.installHintClosed) return '';
+  return `
+    <section class="hint-card" aria-label="ホーム画面に追加">
+      <div class="hint-text">
+        <span class="hint-title">ホーム画面に追加しましょう</span>
+        <span>Safari のままだと、しばらく開かないうちにデータが消えることがあります。共有ボタンから「ホーム画面に追加」を選ぶと、アプリとして使え、データも消えにくくなります。</span>
+      </div>
+      <button class="icon-btn" data-action="install-hint-close" aria-label="閉じる">${ICON.close}</button>
+    </section>`;
+}
+
+/** Every record: one month at a time, or everything that matches a search. */
+function viewRecords() {
+  return `
+    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="home-view" data-view="main">${ICON.left}Home</button></div>
+    <h1 class="large-title">すべての記録</h1>
+    <label class="search-field">${ICON.search}<input type="search" id="rec-q" data-rec-query enterkeyhint="search" autocomplete="off" placeholder="内容・カテゴリ・金額で探す" value="${esc(state.recQuery)}" aria-label="記録を探す"></label>
+    <div id="rec-body">${recordsBody()}</div>`;
+}
+
+function recordsBody() {
+  const q = state.recQuery.trim().toLowerCase();
+  if (q) {
+    const digits = q.replace(/[¥￥,円\s]/g, '');
+    const byAmount = /^\d+$/.test(digits);
+    const hits = state.entries.filter((e) => (e.memo ?? '').toLowerCase().includes(q) || catName(e.categoryId).toLowerCase().includes(q) || (byAmount && String(e.amount).includes(digits)));
+    const shown = hits.slice(0, 200);
+    return `
+      <div class="section-head"><span>${hits.length.toLocaleString('ja-JP')} 件${hits.length > shown.length ? '（新しい200件を表示）' : ''}</span><span>${yen(hits.reduce((s, e) => s + e.amount, 0))}</span></div>
+      ${shown.length ? dayGroups(shown) : '<section class="group"><div class="empty">見つかりませんでした。</div></section>'}`;
+  }
+  const m = state.recMonth;
+  const items = state.entries.filter((e) => e.date.startsWith(m));
+  const first = state.entries.length ? monthOf(new Date(state.entries[state.entries.length - 1].date + 'T00:00:00')) : m;
+  return `
+    <section class="group pad" style="margin-top:12px">
+      <div class="month-nav">
+        <button class="icon-btn" data-action="rec-month" data-step="-1" aria-label="前の月" ${m <= first ? 'disabled' : ''}>${ICON.left}</button>
+        <span class="label">${monthLabel(m)}</span>
+        <button class="icon-btn" data-action="rec-month" data-step="1" aria-label="次の月" ${m >= monthOf(new Date()) ? 'disabled' : ''}>${ICON.right}</button>
+      </div>
+      <div class="rec-total"><span>${items.length.toLocaleString('ja-JP')} 件</span><span>${yen(items.reduce((s, e) => s + e.amount, 0))}</span></div>
+    </section>
+    ${items.length ? dayGroups(items) : '<section class="group" style="margin-top:12px"><div class="empty">この月の記録はありません。</div></section>'}`;
 }
 
 /** The latest ~40 records, one group per day (the day's last record is never cut off). */
@@ -192,6 +260,16 @@ function recentByDay() {
     if (last?.date === e.date) last.items.push(e);
     else if (state.entries.indexOf(e) >= 40) break;
     else days.push({ date: e.date, items: [e] });
+  }
+  return dayGroups(days.flatMap((d) => d.items));
+}
+
+/** Records (newest first) under one heading per day, with the day's total. */
+function dayGroups(items) {
+  const days = [];
+  for (const e of items) {
+    const last = days[days.length - 1];
+    if (last?.date === e.date) last.items.push(e); else days.push({ date: e.date, items: [e] });
   }
   return days.map((d) => `
     <div class="section-head day-head"><span>${d.date === today() ? 'Today' : shortDate(d.date)}</span><span>${yen(d.items.reduce((s, e) => s + e.amount, 0))}</span></div>
@@ -226,7 +304,7 @@ function budgetTotals(month = null) {
   const std = (kind) => live.filter((c) => c.kind === kind).reduce((s, c) => s + amount(c), 0);
   const fixed = live.filter((c) => c.kind === 'fixed')
     .reduce((s, c) => s + state.recurring.filter((r) => r.active && r.categoryId === c.id && r.kind !== 'savings').reduce((a, r) => a + monthly(r), 0), 0);
-  const variable = std('variable'), sinking = std('sinking');
+  const variable = std('variable') || (state.budget.simple ?? 0), sinking = std('sinking');
   return { variable, sinking, fixed, total: variable + sinking + fixed };
 }
 function budgetSummary(month = null) {
@@ -327,6 +405,12 @@ function categoryTrendChart(series, cat) {
 }
 
 function viewReport() {
+  if (!state.entries.length) {
+    return `
+    <div class="topbar"></div>
+    <h1 class="large-title">Insights</h1>
+    <section class="group"><div class="empty">記録がたまると、ここに月ごとの使い方や、自己投資（GROW）とムダ（WASTE）の移り変わりが出ます。<br>まずは下の ＋ から記録してみてください。</div></section>`;
+  }
   const m = state.reportMonth;
   const t = tagTotals(state.entries, m);
   const pct = (v) => (t.total ? (v / t.total) * 100 : 0).toFixed(1);
@@ -459,7 +543,7 @@ function viewBudget() {
   }
   return `
     <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}Settings</button></div>
-    <h1 class="large-title">予算設定</h1>
+    <h1 class="large-title">カテゴリと予算</h1>
     <div class="seg" role="group" aria-label="予算の種類" style="margin-bottom:12px;grid-template-columns:repeat(2,minmax(0,1fr))">
       <button data-action="budget-mode" data-mode="standard" aria-pressed="${!month}">スタンダード</button>
       <button data-action="budget-mode" data-mode="month" aria-pressed="${!!month}">月ごと</button>
@@ -470,6 +554,14 @@ function viewBudget() {
       <button class="icon-btn" data-action="budget-month" data-step="1" aria-label="次の月">${ICON.right}</button>
     </div></section>` : ''}
     <section class="group pad" id="budget-summary">${budgetSummary(month)}</section>
+    ${month ? '' : `<div class="section-head"><span>ざっくり決める</span></div>
+    <section class="group">
+      <div class="row plain">
+        <span class="main"><span class="title">毎月使えるお金</span></span>
+        <span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-simple" inputmode="numeric" data-budget="__simple" value="${state.budget.simple ? num(state.budget.simple) : ''}" placeholder="0" aria-label="毎月使えるお金（全体）">
+      </div>
+    </section>
+    <p class="note">食費や趣味などに分けずに、1つの金額で決められます。家賃などの定期の支払いは含めません。下のカテゴリごとに金額を入れると、そちらが優先されます。</p>`}
     <div class="section-head"><span>${month ? `${monthLabel(month)}のカテゴリごとの予算` : 'カテゴリごとの予算'}</span></div>
     ${list}`;
 }
@@ -484,7 +576,7 @@ function viewSettings() {
     <div class="section-head"><span>予算</span></div>
     <section class="group">
       <button class="row plain" data-action="settings-view" data-view="budget">
-        <span class="main"><span class="title">予算設定</span><span class="sub">カテゴリ・月ごとの予算</span></span>
+        <span class="main"><span class="title">カテゴリと予算</span><span class="sub">カテゴリの名前・アイコン、毎月の予算</span></span>
         <span class="amount" style="font-weight:400;color:var(--ink-soft)">${yen(budgetTotals().total)}</span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
@@ -497,7 +589,7 @@ function viewSettings() {
       <button class="row plain" data-action="pick" data-input="file-restore"><span class="main"><span class="title">バックアップから戻す</span></span></button>
       <button class="row plain" data-action="wipe"><span class="main"><span class="title tag-waste">すべてのデータを削除</span></span></button>
     </section>
-    <p class="note">データはこの端末の中だけにあります。ときどきバックアップを書き出してください。</p>
+    <p class="note">データはこの端末の中だけにあります。ときどきバックアップを書き出して、「ファイル」や AirDrop で端末の外にも残してください。</p>
 
     <div class="section-head"><span>記録</span></div>
     <section class="group">
@@ -1159,7 +1251,16 @@ function download(name, text) {
 
 async function backup() {
   const data = await db.exportAll();
-  download(`money-atlas-backup-${today()}.json`, JSON.stringify({ app: 'money-atlas', schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), ...data }));
+  const name = `money-atlas-backup-${today()}.json`;
+  const text = JSON.stringify({ app: 'money-atlas', schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), ...data });
+  // On a phone the share sheet can put the file in Files, AirDrop or mail: off this device.
+  const file = typeof File === 'function' ? new File([text], name, { type: 'application/json' }) : null;
+  let shared = false;
+  if (file && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Money Atlas のバックアップ' }); shared = true; }
+    catch (err) { if (err.name === 'AbortError') return; } // cancelled: not backed up; anything else: download instead
+  }
+  if (!shared) download(name, text);
   state.settings.lastBackup = new Date().toISOString();
   await saveSettings(); render();
 }
@@ -1211,7 +1312,11 @@ document.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
-  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; render(); scrollTo(0, 0); }
+  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; state.homeView = 'main'; render(); scrollTo(0, 0); }
+  else if (a === 'open-budget') { state.tab = 'settings'; state.settingsView = 'budget'; state.budgetMode = 'standard'; render(); scrollTo(0, 0); }
+  else if (a === 'home-view') { state.homeView = el.dataset.view; if (el.dataset.view === 'records') { state.recQuery = ''; state.recMonth = monthOf(new Date()); } render(); scrollTo(0, 0); }
+  else if (a === 'rec-month') { state.recMonth = addMonths(state.recMonth, Number(el.dataset.step)); $('#rec-body').innerHTML = recordsBody(); }
+  else if (a === 'install-hint-close') { state.settings.installHintClosed = true; await saveSettings(); render(); }
   else if (a === 'settings-view') { state.settingsView = el.dataset.view; render(); scrollTo(0, 0); }
   else if (a === 'budget-mode') { state.budgetMode = el.dataset.mode; render(); }
   else if (a === 'budget-month') { state.budgetMonth = addMonths(state.budgetMonth, Number(el.dataset.step)); render(); }
@@ -1329,6 +1434,12 @@ $('#backdrop').addEventListener('click', closeSheet);
 })();
 
 document.addEventListener('input', (ev) => {
+  if (ev.target.dataset?.recQuery !== undefined) {
+    // Only the results change, so the field keeps focus and the keyboard stays up.
+    state.recQuery = ev.target.value;
+    $('#rec-body').innerHTML = recordsBody();
+    return;
+  }
   const f = ev.target.dataset?.field;
   if (f && sheet) {
     sheet[f] = ev.target.value;
@@ -1353,6 +1464,15 @@ document.addEventListener('input', (ev) => {
 
 document.addEventListener('change', async (ev) => {
   const id = ev.target.dataset?.budget;
+  if (id === '__simple') {
+    const v = Number(ev.target.value.replace(/[^0-9]/g, ''));
+    if (v > 0) state.budget.simple = v; else delete state.budget.simple;
+    ev.target.value = v > 0 ? num(v) : '';
+    state.budget.startMonth ??= monthOf(new Date());
+    await saveBudget();
+    const el = $('#budget-summary'); if (el) el.innerHTML = budgetSummary(null);
+    return;
+  }
   if (id) {
     const raw = ev.target.value.replace(/[^0-9]/g, '');
     const v = Number(raw);
@@ -1399,7 +1519,7 @@ document.addEventListener('visibilitychange', async () => {
   if (sheet || rsheet || csheet || ysheet) return;
   await postRecurring(); // and refresh "today": it may be past midnight
   const record = startOnRecord() && state.entries.length > 0 && hiddenAt > 0 && Date.now() - hiddenAt >= AWAY_MS;
-  if (record) { state.tab = 'today'; state.settingsView = 'main'; }
+  if (record) { state.tab = 'today'; state.settingsView = 'main'; state.homeView = 'main'; }
   render();
   if (record && !(sheet || rsheet || csheet || ysheet)) openSheet(null);
 });

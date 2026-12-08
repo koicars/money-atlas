@@ -59,6 +59,16 @@ export function carryInto(budget, category, entries, month) {
 }
 
 /**
+ * The month's budget for everyday ('variable') spending: the categories' own budgets (with carry-over)
+ * when any is set, else the one overall amount (`budget.simple`) for people who do not split by category.
+ */
+export function everydayBudget({ budget, categories, entries, month }) {
+  const variable = categories.filter((c) => c.kind === 'variable' && !c.archived);
+  if (!variable.some((c) => budgetFor(budget, c.id, month) > 0)) return budget.simple > 0 ? budget.simple : 0;
+  return variable.reduce((s, c) => s + budgetFor(budget, c.id, month) + carryInto(budget, c, entries, month), 0);
+}
+
+/**
  * The numbers behind the Today screen.
  * @returns {{ budget:number, spent:number, left:number, daysLeft:number, today:number, spentToday:number, ratio:number }}
  */
@@ -66,8 +76,7 @@ export function todaySummary({ budget, categories, entries, today }) {
   const month = monthOf(today);
   const variable = categories.filter((c) => c.kind === 'variable' && !c.archived);
   const ids = new Set(variable.map((c) => c.id));
-  let total = 0;
-  for (const c of variable) total += budgetFor(budget, c.id, month) + carryInto(budget, c, entries, month);
+  const total = everydayBudget({ budget, categories, entries, month });
 
   let spent = 0;
   let spentToday = 0;
@@ -103,16 +112,18 @@ export function tagTotals(entries, period) {
 }
 
 /**
- * How much of all spending went to GROW over the `months` months ending with `month` (this month included).
- * All spending counts, fixed costs too, the same way Insights shares out a month.
+ * How much of the money spent by choice went to GROW over the `months` months ending with `month`
+ * (this month included). Fixed costs (rent, bills) are left out: registering them later must not
+ * make the share drop when nothing about the spending changed.
+ * @param {Set<string>} fixedIds categories whose spending is left out
  * @returns {{ grow:number, total:number, share:number|null }} share is null when nothing was spent.
  */
-export function growShare(entries, month, months = 12) {
+export function growShare(entries, month, fixedIds = new Set(), months = 12) {
   const from = addMonths(month, -(months - 1));
   let grow = 0, total = 0;
   for (const e of entries) {
     const m = e.date.slice(0, 7);
-    if (m < from || m > month) continue;
+    if (m < from || m > month || fixedIds.has(e.categoryId)) continue;
     total += e.amount;
     if (e.tag === 'grow') grow += e.amount;
   }
