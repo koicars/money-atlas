@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.3';
+const VERSION = '0.15.4';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -784,12 +784,42 @@ function openSheet(entry) {
     quick: [],
   };
   $('#sheet').innerHTML = sheetMarkup();
+  markOpened();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
 }
 
+// What a sheet looked like when it opened, so closing it without saving can tell whether
+// anything typed would be lost.
+const ENTRY_KEYS = ['amount', 'categoryId', 'tag', 'memo', 'date'];
+const RECURRING_KEYS = ['name', 'amountText', 'cycle', 'nextDate', 'categoryId', 'tag', 'kind', 'remindDaysBefore'];
+const fingerprint = (o, keys) => JSON.stringify(keys.map((k) => o[k] ?? null));
+let openedAs = null;
+const markOpened = () => { openedAs = sheet ? fingerprint(sheet, ENTRY_KEYS) : rsheet ? fingerprint(rsheet, RECURRING_KEYS) : null; };
+
+/**
+ * Closing without saving (a swipe down, a tap outside, キャンセル, Esc). A swipe is easy to do
+ * by accident, so when something was typed the sheet goes away but can come back as it was.
+ * No question first: closing on purpose stays one gesture.
+ */
+function dismissSheet() {
+  const draft = sheet && fingerprint(sheet, ENTRY_KEYS) !== openedAs ? { entry: sheet }
+    : rsheet && fingerprint(rsheet, RECURRING_KEYS) !== openedAs ? { recurring: rsheet } : null;
+  const was = openedAs;
+  closeSheet();
+  if (!draft) return;
+  toast('入力を閉じました', { label: '元に戻す', run: () => {
+    if (sheet || rsheet || csheet || ysheet) return; // another sheet is open now
+    sheet = draft.entry ?? null; rsheet = draft.recurring ?? null;
+    $('#sheet').innerHTML = sheet ? sheetMarkup() : recurringMarkup();
+    openedAs = was;
+    $('#sheet').hidden = false; $('#backdrop').hidden = false;
+    requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
+  } });
+}
+
 function closeSheet() {
-  sheet = null; rsheet = null; csheet = null; ysheet = null;
+  sheet = null; rsheet = null; csheet = null; ysheet = null; openedAs = null;
   $('#sheet').classList.remove('open'); $('#backdrop').classList.remove('open');
   setTimeout(() => { if (!sheet && !rsheet && !csheet && !ysheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
 }
@@ -1104,6 +1134,7 @@ function openRecurringSheet(item, draft = null) {
   if (draft && !draft.keepCategory && catById(draft.categoryId)?.kind !== 'fixed' && draft.months) rsheet.categoryId = 'subscriptions';
   sheet = null;
   $('#sheet').innerHTML = recurringMarkup();
+  markOpened();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
 }
@@ -1444,7 +1475,7 @@ document.addEventListener('click', async (ev) => {
   }
   else if (a === 'new') openSheet(null);
   else if (a === 'edit') openSheet(state.entries.find((e) => e.id === el.dataset.id));
-  else if (a === 'close') closeSheet();
+  else if (a === 'close') dismissSheet();
   else if (a === 'save') once(saveSheet);
   else if (a === 'delete') deleteEntry();
   else if (a === 'make-recurring') makeRecurring();
@@ -1522,7 +1553,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'wipe') wipeAll();
 });
 
-$('#backdrop').addEventListener('click', closeSheet);
+$('#backdrop').addEventListener('click', dismissSheet);
 
 // Swipe a sheet down to close it, as on iOS: from anywhere above the scrolling part, or from the
 // scrolling part when it is already at the top. A tap or a sideways swipe works as before.
@@ -1558,7 +1589,7 @@ $('#backdrop').addEventListener('click', closeSheet);
     const [t1, y1] = trail[0] ?? [0, dy], [t2, y2] = trail[trail.length - 1] ?? [1, dy];
     const fast = (y2 - y1) / Math.max(1, t2 - t1) > 0.4;
     el.style.transition = shade.style.transition = el.style.transform = shade.style.opacity = '';
-    if (dy > Math.min(140, el.offsetHeight * 0.25) || (fast && dy > 40)) closeSheet();
+    if (dy > Math.min(140, el.offsetHeight * 0.25) || (fast && dy > 40)) dismissSheet();
   };
   el.addEventListener('touchend', end);
   el.addEventListener('touchcancel', (ev) => { dy = 0; end(ev); });
@@ -1631,7 +1662,7 @@ $('#file-eb').addEventListener('change', (ev) => { const f = ev.target.files[0];
 $('#file-restore').addEventListener('change', (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) restoreFile(f); });
 
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && (sheet || rsheet || csheet || ysheet)) { closeSheet(); return; }
+  if (ev.key === 'Escape' && (sheet || rsheet || csheet || ysheet)) { dismissSheet(); return; }
   if (!sheet) return;
   if (ev.target.matches('input')) { if (ev.key === 'Enter' && ev.target.dataset.field === 'memo') ev.target.blur(); return; }
   const map = { '*': '×', x: '×', '/': '÷', '-': '−', '+': '+', '.': '.', '=': '=' };
