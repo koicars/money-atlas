@@ -120,12 +120,17 @@ export function tagTotals(entries, period) {
  */
 export function growShare(entries, month, fixedIds = new Set(), months = 12) {
   const from = addMonths(month, -(months - 1));
-  let grow = 0, total = 0;
+  let grow = 0, waste = 0, total = 0;
   for (const e of entries) {
     const m = e.date.slice(0, 7);
     if (m < from || m > month || fixedIds.has(e.categoryId)) continue;
     total += e.amount;
     if (e.tag === 'grow') grow += e.amount;
+    else if (e.tag === 'waste') waste += e.amount;
   }
-  return { grow, total, share: total > 0 ? grow / total : null };
+  return {
+    grow, waste, total,
+    share: total > 0 ? grow / total : null,
+    wasteShare: total > 0 ? waste / total : null,
+  };
 }

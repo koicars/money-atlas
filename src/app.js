@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.13.0';
+const VERSION = '0.14.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -149,27 +149,46 @@ function viewToday() {
   const g = growShare(state.entries, monthOf(t), fixedIds);
   const before = growShare(state.entries, addMonths(monthOf(t), -12), fixedIds);
   const pct = (x) => (x * 100).toFixed(1);
+  // GROW on the left, WASTE on the right, NEED the quiet middle. The bar keeps its
+  // centre fixed, so the eye reads one thing: which way the year leans.
+  // Each half spans 0–50%, so GROW and WASTE share one scale.
+  const half = (x) => Math.min(x ?? 0, 0.5) * 100;
+  const need = g.share === null ? null : Math.max(0, 1 - g.share - g.wasteShare);
   const grow = `
-    <button class="home-tile" data-action="tab" data-tab="report" aria-label="自己投資の割合、直近1年で${g.share === null ? 'まだなし' : pct(g.share) + '%'}。Insights を開く">
-      <span class="t-label"><i class="dot seg-grow"></i>自己投資</span>
+    <button class="home-tile wide" data-action="tab" data-tab="report" aria-label="直近1年の割合。自己投資 ${g.share === null ? 'まだなし' : pct(g.share) + '%'}、必要 ${need === null ? '—' : pct(need) + '%'}、無駄 ${g.wasteShare === null ? '—' : pct(g.wasteShare) + '%'}。Insights を開く">
+      <span class="t-head"><span class="t-label"><i class="dot seg-grow"></i>自己投資</span><span class="t-sub">直近1年${before.share !== null ? ` · 1年前は ${pct(before.share)}%` : ''}</span></span>
       <span class="t-value grow">${g.share === null ? '—' : `${pct(g.share)}<span class="u">%</span>`}</span>
-      <span class="t-sub">直近1年</span>
-      ${before.share !== null ? `<span class="t-sub">1年前は ${pct(before.share)}%</span>` : ''}
+      <span class="lean" aria-hidden="true">
+        <span class="lean-bar"><i class="l-grow" style="width:${half(g.share)}%"></i><i class="l-waste" style="width:${half(g.wasteShare)}%"></i></span>
+        <span class="lean-legend">
+          <span class="tag-grow">GROW ${g.share === null ? '—' : pct(g.share) + '%'}</span>
+          <span>NEED ${need === null ? '—' : pct(need) + '%'}</span>
+          <span class="tag-waste">WASTE ${g.wasteShare === null ? '—' : pct(g.wasteShare) + '%'}</span>
+        </span>
+      </span>
     </button>`;
-  // Right, today's allowance, small: the record sheet shows it again at the moment of spending.
+  // Below, today's allowance: the number on the left, the month on the right.
   const allowance = s.budget > 0 ? `
-    <div class="home-tile">
-      <span class="t-label">今日使える</span>
-      <span class="t-value${s.today < 0 ? ' negative' : ''}${num(s.today).length > 6 ? ' long' : ''}"><span class="u">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</span>
-      <span class="t-sub">今月の残り ${yenShort(s.left)}</span>
-      <span class="t-sub">あと${s.daysLeft}日</span>
+    <div class="home-tile wide row-tile">
+      <span class="t-main">
+        <span class="t-label">今日使える</span>
+        <span class="t-value${s.today < 0 ? ' negative' : ''}"><span class="u">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</span>
+      </span>
+      <span class="t-side">
+        <span class="t-sub">今月の残り ${yenShort(s.left)}</span>
+        <span class="t-sub">あと${s.daysLeft}日</span>
+      </span>
     </div>`
     : `
-    <button class="home-tile" data-action="open-budget">
-      <span class="t-label">今日使える</span>
-      <span class="t-value">—</span>
-      <span class="t-sub">予算を決めると出ます</span>
-      <span class="t-sub link">予算を設定する</span>
+    <button class="home-tile wide row-tile" data-action="open-budget">
+      <span class="t-main">
+        <span class="t-label">今日使える</span>
+        <span class="t-value">—</span>
+      </span>
+      <span class="t-side">
+        <span class="t-sub">予算を決めると出ます</span>
+        <span class="t-sub link">予算を設定する</span>
+      </span>
     </button>`;
 
   const list = state.entries.length ? recentByDay() : '<section class="group"><div class="empty">まだ記録がありません。下の ＋ から記録できます。</div></section>';

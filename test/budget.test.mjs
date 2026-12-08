@@ -80,7 +80,11 @@ test('GROW share over the last 12 months, this month included', () => {
     { date: '2025-12-31', amount: 9000, tag: 'grow' }, // 13 months back: left out
     { date: '2027-01-01', amount: 9000, tag: 'grow' }, // after the month: left out
   ];
-  assert.deepEqual(growShare(entries, '2026-12', new Set(['rent'])), { grow: 1000, total: 5000, share: 0.2 });
+  {
+    const r = growShare(entries, '2026-12', new Set(['rent']));
+    assert.equal(r.grow, 1000); assert.equal(r.total, 5000); assert.equal(r.share, 0.2);
+    assert.equal(r.wasteShare, r.waste / r.total);
+  }
   assert.equal(growShare(entries, '2026-12').total, 85000);
   assert.equal(growShare(entries, '2025-12').share, 1);
   assert.equal(growShare([], '2026-12').share, null);
