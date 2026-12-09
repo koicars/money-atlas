@@ -218,6 +218,20 @@ a { color: var(--brand-ink); }
 .sheet-bar .text-btn { border: none; background: none; min-height: 44px; padding: 0 8px; font-size: 17px; color: var(--brand-ink); }
 .sheet-bar .text-btn.strong { font-weight: 600; }
 .sheet-bar .text-btn:disabled { color: var(--ink-faint); }
+.close-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: 2px; border: none; background: none; color: var(--ink-soft); }
+.close-btn svg { box-sizing: content-box; width: 14px; height: 14px; padding: 7px; border-radius: 50%; background: var(--surface-2); stroke-width: 2.6; }
+.sheet-bar .left.close-btn { justify-self: start; }
+/* Save sits right above the keypad, under the thumb */
+.save-bar { flex-shrink: 0; display: flex; justify-content: center; padding: 6px 16px; background: var(--kb-bg); }
+.save-pill { min-width: 160px; min-height: 40px; border-radius: 20px; background: var(--brand); color: #fff; font-size: 16px; font-weight: 700; border: none; }
+.save-pill:disabled { background: var(--surface-2); color: var(--ink-faint); }
+/* Editing the suggestions: a × on each, tap to take it out */
+.quick-edit { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 18px; background: none; color: var(--ink-soft); font-size: 14px; font-weight: 600; }
+.quick-edit svg { width: 15px; height: 15px; }
+.quick-edit.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.quick-btn.editing, .chip.editing { position: relative; border-style: dashed; }
+.quick-btn .x, .chip .x { display: inline-flex; margin-left: 2px; color: var(--waste); }
+.quick-btn .x svg, .chip .x svg { width: 13px; height: 13px; stroke-width: 2.6; }
 .sheet-bar .bar-actions { display: flex; align-items: center; gap: 2px; }
 .sheet-bar .icon-btn.danger { color: var(--waste); }
 .section-head .link-btn.with-icon { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }

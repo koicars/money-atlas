@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.8';
+const VERSION = '0.16.0';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -76,6 +76,7 @@ const ICON = {
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   backspace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.2 6.8a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 3.5 20.5l4-1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
@@ -653,7 +654,7 @@ function viewHelp() {
     <h1 class="large-title">使い方</h1>
     <p class="help-lead">Money Atlas は、使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すためのアプリです。</p>
     ${part('記録する', `<p>下の ＋ を押して、金額とカテゴリを選んで保存します。キーパッドは電卓にもなります（＋ − × ÷）。</p>
-      <p>よく使う組み合わせ（ランチ ¥580 など）は、金額を打つと候補に出るので、ワンタップで記録できます。</p>
+      <p>よく使う組み合わせ（ランチ ¥580 など）は、金額を打つと候補に出るので、ワンタップで記録できます。いらない候補は、左の鉛筆を押すか候補を長押しして、× で外せます（記録は消えません）。</p>
       <p>入力画面は、下にスワイプすると閉じます。記録は一覧で押すと直せます。</p>`)}
     ${part('タグ', `<p><b class="tag-need">NEED</b>　暮らしに必要なもの。</p>
       <p><b class="tag-grow">GROW</b>　自分を育てるもの（本、講座、学びの道具など）。自己投資です。</p>
@@ -757,10 +758,10 @@ let saving = false;
 async function once(fn) {
   if (saving) return;
   saving = true;
-  for (const b of document.querySelectorAll('#sheet .sheet-bar .right .text-btn, #sheet .sheet-bar .text-btn.right')) b.disabled = true;
+  for (const b of document.querySelectorAll('#sheet [data-action=save], #sheet [data-action=r-save], #sheet [data-action=c-save]')) b.disabled = true;
   try { await fn(); } finally {
     saving = false;
-    for (const b of document.querySelectorAll('#sheet .sheet-bar .right .text-btn, #sheet .sheet-bar .text-btn.right')) b.disabled = false;
+    for (const b of document.querySelectorAll('#sheet [data-action=save], #sheet [data-action=r-save], #sheet [data-action=c-save]')) b.disabled = false;
   }
 }
 
@@ -781,8 +782,9 @@ function openSheet(entry) {
     memo: entry?.memo ?? '',
     date: entry?.date ?? today(),
     newId: newId(),
-    favs: entry ? [] : favourites(state.entries, today()).filter(live),
-    pool: entry ? [] : combos(state.entries, today()).filter(live),
+    favs: entry ? [] : favourites(state.entries.filter(notHiddenQuick), today()).filter(live),
+    pool: entry ? [] : combos(state.entries.filter(notHiddenQuick), today()).filter(live),
+    editSuggest: false,
     quick: [],
   };
   $('#sheet').innerHTML = sheetMarkup();
@@ -800,7 +802,7 @@ let openedAs = null;
 const markOpened = () => { openedAs = sheet ? fingerprint(sheet, ENTRY_KEYS) : rsheet ? fingerprint(rsheet, RECURRING_KEYS) : null; };
 
 /**
- * Closing without saving (a swipe down, a tap outside, キャンセル, Esc). A swipe is easy to do
+ * Closing without saving (a swipe down, a tap outside, the × button, Esc). A swipe is easy to do
  * by accident, so when something was typed the sheet goes away but can come back as it was.
  * No question first: closing on purpose stays one gesture.
  */
@@ -826,10 +828,16 @@ function closeSheet() {
   setTimeout(() => { if (!sheet && !rsheet && !csheet && !ysheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
 }
 
+// Suggestions taken out by the user (the one-tap row and the 内容 chips). Records are untouched.
+const quickKey = (x) => `${x.categoryId}|${x.amount}|${(x.memo ?? '').trim()}`;
+const memoKey = (categoryId, memo) => `${categoryId}|${memo}`;
+const notHiddenQuick = (e) => !(state.settings.hiddenQuick ?? []).includes(quickKey(e));
+
 function memoSuggestions() {
   const counts = new Map();
+  const hidden = new Set(state.settings.hiddenMemos ?? []);
   for (const e of state.entries.slice(0, 600)) {
-    if (e.categoryId !== sheet.categoryId || !e.memo) continue;
+    if (e.categoryId !== sheet.categoryId || !e.memo || hidden.has(memoKey(e.categoryId, e.memo))) continue;
     counts.set(e.memo, (counts.get(e.memo) ?? 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m]) => m);
@@ -868,9 +876,9 @@ function sheetMarkup() {
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
-      <button class="text-btn left" data-action="close">キャンセル</button>
+      <button class="close-btn left" data-action="close" aria-label="閉じる">${ICON.close}</button>
       <span class="sheet-title" id="sheet-title">${sheet.entry ? '記録を編集' : '記録する'}</span>
-      <span class="right bar-actions">${sheet.entry ? `<button class="icon-btn danger" data-action="delete" aria-label="この記録を削除">${ICON.trash}</button>` : ''}<button class="text-btn strong" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button></span>
+      <span class="right bar-actions">${sheet.entry ? `<button class="icon-btn danger" data-action="delete" aria-label="この記録を削除">${ICON.trash}</button>` : ''}</span>
     </div>
     <div class="sheet-body">
       ${hasQuickRow() ? `<div class="quick" role="group" aria-label="ワンタップで記録">${quickMarkup()}</div>` : ''}
@@ -882,9 +890,10 @@ function sheetMarkup() {
         <label class="field-row date-row"><span>日付</span><span class="date-chip">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}" aria-label="日付"></span></label>
         <div class="field-row"><label for="f-memo">内容</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="なし" autocomplete="off" enterkeyhint="done"></div>
       </section>
-      <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small" data-action="memo" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+      <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small${sheet.editSuggest ? ' editing' : ''}" data-action="memo" data-memo="${esc(m)}"${sheet.editSuggest ? ` aria-label="「${esc(m)}」を候補から外す"` : ''}>${esc(m)}${sheet.editSuggest ? `<i class="x" aria-hidden="true">${ICON.close}</i>` : ''}</button>`).join('')}</div>
       ${canMakeRecurring() ? `<button class="btn tinted block with-icon" style="margin-top:12px" data-action="make-recurring">${iconSvg('repeat', 17)}<span>毎月にする</span></button>` : ''}
     </div>
+    <div class="save-bar"><button class="btn save-pill" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button></div>
     <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${k === '=' ? eqAria() : keyAria[k] ?? k}"${k === '=' ? eqDisabled() : ''}>${keyLabel(k)}</button>`).join('')}</div>`;
 }
 
@@ -898,8 +907,29 @@ function quickItems() {
 const hasQuickRow = () => !sheet.entry && (sheet.favs.length > 0 || sheet.pool.some((g) => g.count >= 2));
 function quickMarkup() {
   sheet.quick = quickItems();
-  return sheet.quick.map((f, i) => `
-        <button class="quick-btn" data-action="quick" data-i="${i}">${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b></button>`).join('');
+  const x = sheet.editSuggest ? `<i class="x" aria-hidden="true">${ICON.close}</i>` : '';
+  const toggle = `<button class="quick-edit${sheet.editSuggest ? ' on' : ''}" data-action="suggest-edit" aria-label="${sheet.editSuggest ? '候補の編集を終える' : '候補を編集'}">${sheet.editSuggest ? '完了' : ICON.pencil}</button>`;
+  return toggle + sheet.quick.map((f, i) => `
+        <button class="quick-btn${x ? ' editing' : ''}" data-action="quick" data-i="${i}"${x ? ` aria-label="「${esc(f.memo || catName(f.categoryId))} ${yen(f.amount)}」を候補から外す"` : ''}>${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b>${x}</button>`).join('');
+}
+
+/** Take a suggestion out of the one-tap row or the 内容 chips, with 元に戻す. */
+async function hideSuggestion(kind, key, label) {
+  const list = kind === 'quick' ? 'hiddenQuick' : 'hiddenMemos';
+  state.settings[list] = [...(state.settings[list] ?? []), key];
+  await saveSettings();
+  if (kind === 'quick') { sheet.favs = sheet.favs.filter((f) => quickKey(f) !== key); sheet.pool = sheet.pool.filter((f) => quickKey(f) !== key); }
+  refreshSheet();
+  toast(`「${label}」を候補から外しました`, { label: '元に戻す', run: async () => {
+    state.settings[list] = (state.settings[list] ?? []).filter((k) => k !== key);
+    await saveSettings();
+    if (sheet && kind === 'quick') {
+      const live = (f) => catById(f.categoryId) && !catById(f.categoryId).archived;
+      sheet.favs = favourites(state.entries.filter(notHiddenQuick), today()).filter(live);
+      sheet.pool = combos(state.entries.filter(notHiddenQuick), today()).filter(live);
+    }
+    if (sheet) refreshSheet();
+  } });
 }
 
 /** A record can become a monthly payment, unless it came from one or one by that name exists. */
@@ -1131,7 +1161,7 @@ function recurringMarkup() {
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
-      <button class="text-btn left" data-action="close">キャンセル</button>
+      <button class="close-btn left" data-action="close" aria-label="閉じる">${ICON.close}</button>
       <span class="sheet-title" id="sheet-title">${r.isNew ? '定期支出を追加' : '定期支出を編集'}</span>
       <span class="right bar-actions">${r.isNew ? '' : `<button class="icon-btn danger" data-action="r-delete" aria-label="「${esc(r.name)}」を削除">${ICON.trash}</button>`}<button class="text-btn strong" data-action="r-save" ${valid ? '' : 'disabled'}>保存</button></span>
     </div>
@@ -1276,7 +1306,7 @@ function categoryMarkup() {
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
-      <button class="text-btn left" data-action="close">キャンセル</button>
+      <button class="close-btn left" data-action="close" aria-label="閉じる">${ICON.close}</button>
       <span class="sheet-title" id="sheet-title">${c.isNew ? 'カテゴリを追加' : 'カテゴリを編集'}</span>
       <button class="text-btn strong right" data-action="c-save" ${c.name.trim() ? '' : 'disabled'}>保存</button>
     </div>
@@ -1451,7 +1481,22 @@ async function wipeAll() {
 }
 
 // ---------- events ----------
+// Pressing and holding a suggestion (as on the iPhone Home Screen) also starts editing them.
+let holdTimer = null, held = false;
+document.addEventListener('pointerdown', (ev) => {
+  const chip = ev.target.closest('#sheet .quick-btn, #sheet .memo-chips .chip');
+  held = false;
+  if (!chip || !sheet || sheet.editSuggest) return;
+  holdTimer = setTimeout(() => { held = true; sheet.editSuggest = true; refreshSheet(); navigator.vibrate?.(10); }, 500);
+});
+for (const t of ['pointerup', 'pointercancel', 'pointermove']) document.addEventListener(t, (ev) => {
+  if (t === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) < 4) return;
+  clearTimeout(holdTimer);
+});
+document.addEventListener('contextmenu', (ev) => { if (ev.target.closest('#sheet .quick-btn, #sheet .memo-chips .chip')) ev.preventDefault(); });
+
 document.addEventListener('click', async (ev) => {
+  if (held) { held = false; ev.preventDefault(); return; } // the click that ends a long press
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
@@ -1485,7 +1530,11 @@ document.addEventListener('click', async (ev) => {
     if (!sheet.tagTouched) sheet.tag = catById(sheet.categoryId)?.defaultTag ?? 'need';
     refreshSheet();
   }
-  else if (a === 'memo') { sheet.memo = el.dataset.memo; refreshSheet(); }
+  else if (a === 'memo') {
+    if (sheet.editSuggest) hideSuggestion('memo', memoKey(sheet.categoryId, el.dataset.memo), el.dataset.memo);
+    else { sheet.memo = el.dataset.memo; refreshSheet(); }
+  }
+  else if (a === 'suggest-edit') { sheet.editSuggest = !sheet.editSuggest; refreshSheet(); }
   else if (a === 'month') { state.reportMonth = addMonths(state.reportMonth, Number(el.dataset.step)); render(); }
   else if (a === 'month-pick') { state.reportMonth = el.dataset.month; render(); }
   else if (a === 'cat-pick') {
@@ -1520,7 +1569,11 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'r-toggle') toggleRecurring();
   else if (a === 'r-switch') { const r = state.recurring.find((x) => x.id === el.dataset.id); if (r) setRecurringActive(r.id, !r.active); }
   else if (a === 'r-ics') addToCalendar();
-  else if (a === 'quick') once(() => quickAdd(Number(el.dataset.i)));
+  else if (a === 'quick') {
+    const f = sheet?.quick?.[Number(el.dataset.i)];
+    if (sheet?.editSuggest) { if (f) hideSuggestion('quick', quickKey(f), `${f.memo || catName(f.categoryId)} ${yen(f.amount)}`); }
+    else once(() => quickAdd(Number(el.dataset.i)));
+  }
   else if (a === 'year-review') openYearReview(Number(el.dataset.year));
   else if (a === 'year-step') { ysheet.year += Number(el.dataset.step); $('#sheet').innerHTML = yearMarkup(); }
   else if (a === 'c-edit') openCategorySheet(catById(el.dataset.id));
