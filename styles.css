@@ -218,6 +218,10 @@ a { color: var(--brand-ink); }
 .sheet-bar .text-btn { border: none; background: none; min-height: 44px; padding: 0 8px; font-size: 17px; color: var(--brand-ink); }
 .sheet-bar .text-btn.strong { font-weight: 600; }
 .sheet-bar .text-btn:disabled { color: var(--ink-faint); }
+.sheet-bar .bar-actions { display: flex; align-items: center; gap: 2px; }
+.sheet-bar .icon-btn.danger { color: var(--waste); }
+.section-head .link-btn.with-icon { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }
+.section-head .link-btn.with-icon svg { width: 15px; height: 15px; }
 .sheet-title { font-size: 17px; font-weight: 600; }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 0 16px 12px; }
 .keypad { flex-shrink: 0; }

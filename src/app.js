@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.7';
+const VERSION = '0.15.8';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -75,6 +75,7 @@ const ICON = {
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   backspace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
@@ -226,6 +227,7 @@ function viewToday() {
     ${installHint()}
     <div class="home-tiles">${grow}${allowance}</div>
     ${renewal}
+    ${state.entries.length ? `<div class="section-head"><span>最近の記録</span><button class="link-btn with-icon" data-action="home-view" data-view="records">${ICON.search}すべて・検索</button></div>` : ''}
     ${list}
     ${more}`;
 }
@@ -755,10 +757,10 @@ let saving = false;
 async function once(fn) {
   if (saving) return;
   saving = true;
-  for (const b of document.querySelectorAll('#sheet .sheet-bar .right')) b.disabled = true;
+  for (const b of document.querySelectorAll('#sheet .sheet-bar .right .text-btn, #sheet .sheet-bar .text-btn.right')) b.disabled = true;
   try { await fn(); } finally {
     saving = false;
-    for (const b of document.querySelectorAll('#sheet .sheet-bar .right')) b.disabled = false;
+    for (const b of document.querySelectorAll('#sheet .sheet-bar .right .text-btn, #sheet .sheet-bar .text-btn.right')) b.disabled = false;
   }
 }
 
@@ -868,7 +870,7 @@ function sheetMarkup() {
     <div class="sheet-bar">
       <button class="text-btn left" data-action="close">キャンセル</button>
       <span class="sheet-title" id="sheet-title">${sheet.entry ? '記録を編集' : '記録する'}</span>
-      <button class="text-btn strong right" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button>
+      <span class="right bar-actions">${sheet.entry ? `<button class="icon-btn danger" data-action="delete" aria-label="この記録を削除">${ICON.trash}</button>` : ''}<button class="text-btn strong" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button></span>
     </div>
     <div class="sheet-body">
       ${hasQuickRow() ? `<div class="quick" role="group" aria-label="ワンタップで記録">${quickMarkup()}</div>` : ''}
@@ -882,7 +884,6 @@ function sheetMarkup() {
       </section>
       <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small" data-action="memo" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div>
       ${canMakeRecurring() ? `<button class="btn tinted block with-icon" style="margin-top:12px" data-action="make-recurring">${iconSvg('repeat', 17)}<span>毎月にする</span></button>` : ''}
-      ${sheet.entry ? '<button class="btn danger block" style="margin-top:8px" data-action="delete">この記録を削除</button>' : ''}
     </div>
     <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${k === '=' ? eqAria() : keyAria[k] ?? k}"${k === '=' ? eqDisabled() : ''}>${keyLabel(k)}</button>`).join('')}</div>`;
 }
@@ -1023,7 +1024,6 @@ async function makeRecurring() {
 }
 
 async function deleteEntry() {
-  if (!confirm('この記録を削除しますか？')) return;
   const removed = sheet.entry;
   state.entries = state.entries.filter((e) => e.id !== removed.id);
   await db.remove('entries', removed.id);
@@ -1133,7 +1133,7 @@ function recurringMarkup() {
     <div class="sheet-bar">
       <button class="text-btn left" data-action="close">キャンセル</button>
       <span class="sheet-title" id="sheet-title">${r.isNew ? '定期支出を追加' : '定期支出を編集'}</span>
-      <button class="text-btn strong right" data-action="r-save" ${valid ? '' : 'disabled'}>保存</button>
+      <span class="right bar-actions">${r.isNew ? '' : `<button class="icon-btn danger" data-action="r-delete" aria-label="「${esc(r.name)}」を削除">${ICON.trash}</button>`}<button class="text-btn strong" data-action="r-save" ${valid ? '' : 'disabled'}>保存</button></span>
     </div>
     <div class="sheet-body" style="padding-bottom:calc(var(--safe-b) + 16px)">
       <section class="group" style="margin-top:8px">
@@ -1141,6 +1141,11 @@ function recurringMarkup() {
         <div class="field-row"><label for="r-amount">金額</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
         <div class="field-row"><label for="r-date">${r.isNew ? '初回の支払日' : '次の支払日'}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
       </section>
+      ${r.isNew ? '' : `
+      <section class="group" style="margin-top:12px">
+        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? '休止する' : '再開する'}</span><span class="sub">${r.active ? '使わない月や解約したとき。過去の記録は残ります' : resumeNote(r)}</span></span></button>
+        ${r.kind === 'savings' ? '' : '<button class="row plain" data-action="r-ics"><span class="main stack"><span class="title" style="color:var(--brand-ink)">カレンダーに追加</span><span class="sub">更新前に iPhone のカレンダーから通知が届きます</span></span></button>'}
+      </section>`}
       <div class="section-head" style="padding-left:4px"><span>種類</span></div>
       ${seg('r-kind', r.kind, [['fixed', '固定費'], ['subscription', 'サブスク'], ['savings', '先取り貯蓄']])}
       <div class="section-head" style="padding-left:4px"><span>くり返し</span></div>
@@ -1152,12 +1157,6 @@ function recurringMarkup() {
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="r-tag" data-v="${t}" aria-pressed="${r.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>更新前のお知らせ（アプリ内）</span></div>
       ${seg('r-remind', r.remindDaysBefore ?? 'none', [['none', 'なし'], ['1', '前日'], ['3', '3日前'], ['7', '7日前']])}`}
-      ${r.isNew ? '' : `
-      <section class="group" style="margin-top:20px">
-        ${r.kind === 'savings' ? '' : '<button class="row plain" data-action="r-ics"><span class="main stack"><span class="title" style="color:var(--brand-ink)">カレンダーに追加</span><span class="sub">更新前に iPhone のカレンダーから通知が届きます</span></span></button>'}
-        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? '休止する' : '再開する'}</span><span class="sub">${r.active ? '使わない月や解約したとき。過去の記録は残ります' : resumeNote(r)}</span></span></button>
-        <button class="row plain" data-action="r-delete"><span class="main stack"><span class="title tag-waste">削除</span><span class="sub">過去の記録は残ります</span></span></button>
-      </section>`}
     </div>`;
 }
 
@@ -1204,10 +1203,13 @@ async function saveRecurring() {
 }
 
 async function deleteRecurring() {
-  if (!confirm(`「${rsheet.name}」を削除しますか？過去の記録は残ります。`)) return;
-  state.recurring = state.recurring.filter((x) => x.id !== rsheet.id);
-  await db.remove('recurring', rsheet.id);
-  closeSheet(); render(); toast('削除しました');
+  const removed = state.recurring.find((x) => x.id === rsheet.id);
+  state.recurring = state.recurring.filter((x) => x.id !== removed.id);
+  await db.remove('recurring', removed.id);
+  closeSheet(); render();
+  toast(`「${removed.name}」を削除しました`, { label: '元に戻す', run: async () => {
+    state.recurring = [...state.recurring, removed]; await db.put('recurring', removed); render();
+  } });
 }
 
 /**
