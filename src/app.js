@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.16.0';
+const VERSION = '0.16.1';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -878,7 +878,7 @@ function sheetMarkup() {
     <div class="sheet-bar">
       <button class="close-btn left" data-action="close" aria-label="閉じる">${ICON.close}</button>
       <span class="sheet-title" id="sheet-title">${sheet.entry ? '記録を編集' : '記録する'}</span>
-      <span class="right bar-actions">${sheet.entry ? `<button class="icon-btn danger" data-action="delete" aria-label="この記録を削除">${ICON.trash}</button>` : ''}</span>
+      <span class="right bar-actions">${sheet.entry ? `<button class="icon-btn danger" data-action="delete" aria-label="この記録を削除">${ICON.trash}</button>` : ''}<button class="text-btn strong" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button></span>
     </div>
     <div class="sheet-body">
       ${hasQuickRow() ? `<div class="quick" role="group" aria-label="ワンタップで記録">${quickMarkup()}</div>` : ''}
@@ -893,7 +893,6 @@ function sheetMarkup() {
       <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small${sheet.editSuggest ? ' editing' : ''}" data-action="memo" data-memo="${esc(m)}"${sheet.editSuggest ? ` aria-label="「${esc(m)}」を候補から外す"` : ''}>${esc(m)}${sheet.editSuggest ? `<i class="x" aria-hidden="true">${ICON.close}</i>` : ''}</button>`).join('')}</div>
       ${canMakeRecurring() ? `<button class="btn tinted block with-icon" style="margin-top:12px" data-action="make-recurring">${iconSvg('repeat', 17)}<span>毎月にする</span></button>` : ''}
     </div>
-    <div class="save-bar"><button class="btn save-pill" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button></div>
     <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${k === '=' ? eqAria() : keyAria[k] ?? k}"${k === '=' ? eqDisabled() : ''}>${keyLabel(k)}</button>`).join('')}</div>`;
 }
 
