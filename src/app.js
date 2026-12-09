@@ -9,7 +9,7 @@ import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 
-const VERSION = '0.15.6';
+const VERSION = '0.15.7';
 const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -540,7 +540,7 @@ function budgetCategoryRows() {
       ${nameBtn(c, c.kind === 'sinking' ? '<span class="pill soft">積立</span>' : '')}
       <span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(c.name)}の毎月の予算">
     </div>${subRows(c)}`).join('');
-  const hiddenRows = hidden.map((c) => `<div class="row plain">${nameBtn(c, '<span class="sub">非表示</span>')}</div>`).join('');
+  const hiddenRows = hidden.map((c) => `<div class="row plain">${nameBtn(c, '<span class="sub">タップして戻す</span>')}</div>`).join('');
   return { rows, hiddenRows };
 }
 
@@ -551,8 +551,8 @@ function viewBudget() {
     const { rows, hiddenRows } = budgetCategoryRows();
     list = `
     <section class="group">${rows}<button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">＋ カテゴリを追加</span></span></button></section>
-    <p class="note">名前をタップすると、アイコンや名前を変えられます。定期は ＋ から支払いを登録できます（Recurring タブと同じ内容です）。</p>
-    ${hiddenRows ? `<div class="section-head"><span>非表示のカテゴリ</span></div><section class="group">${hiddenRows}</section>` : ''}`;
+    <p class="note">名前をタップすると、名前やアイコンの変更、削除ができます。定期は ＋ から支払いを登録できます（Recurring タブと同じ内容です）。</p>
+    ${hiddenRows ? `<div class="section-head"><span>削除したカテゴリ</span></div><section class="group">${hiddenRows}</section>` : ''}`;
   } else {
     const o = state.budget.overrides?.[month] ?? {};
     const planned = (id) => state.recurring.filter((r) => r.active && r.categoryId === id && r.kind !== 'savings').reduce((s, r) => s + monthly(r), 0);
@@ -1270,7 +1270,7 @@ function categoryMarkup() {
   const c = csheet;
   const seg = (action, current, options) => `<div class="seg" role="group" style="grid-template-columns:repeat(${options.length},minmax(0,1fr))">${options.map(([v, l]) =>
     `<button data-action="${action}" data-v="${v}" aria-pressed="${current === v}">${l}</button>`).join('')}</div>`;
-  const used = state.entries.some((e) => e.categoryId === c.id);
+  const used = state.entries.filter((e) => e.categoryId === c.id).length;
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
@@ -1289,14 +1289,19 @@ function categoryMarkup() {
       <p class="note" style="padding-left:4px">${c.kind === 'variable' ? '1日あたりの計算に入ります。' : c.kind === 'sinking' ? '服や旅行のような、ときどきの大きな出費用です。' : '家賃やサブスクなど、定期支出で使うカテゴリです。'}</p>
       <div class="section-head" style="padding-left:4px"><span>記録するときのタグ（最初に選ばれるもの）</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="c-tag" data-v="${t}" aria-pressed="${c.defaultTag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
+      ${!c.isNew && !c.showIcons ? `
+      <section class="group" style="margin-top:20px">
+        <button class="row plain" data-action="c-icons"><span class="main"><span class="title">アイコンを変える</span></span><span class="cat-icon" aria-hidden="true">${iconSvg(c.icon, 20)}</span><span class="chev" aria-hidden="true">${ICON.right}</span></button>
+      </section>` : `
       <div class="section-head" style="padding-left:4px"><span>アイコン</span></div>
       ${ICON_GROUPS.map((g) => `
       <div class="icon-group-label">${g.label}</div>
-      <div class="icon-grid" role="group" aria-label="${g.label}">${g.keys.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>`).join('')}
+      <div class="icon-grid" role="group" aria-label="${g.label}">${g.keys.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>`).join('')}`}
       ${c.isNew ? '' : `
       <section class="group" style="margin-top:20px">
-        <button class="row plain" data-action="c-archive"><span class="main stack"><span class="title ${c.archived ? '' : 'tag-waste'}">${c.archived ? 'もう一度表示する' : '非表示にする'}</span><span class="sub">${used ? '過去の記録はそのまま残ります' : 'まだ記録はありません'}</span></span></button>
+        <button class="row plain" data-action="c-archive"><span class="main stack"><span class="title ${c.archived ? '' : 'tag-waste'}">${c.archived ? 'このカテゴリを戻す' : 'このカテゴリを削除'}</span><span class="sub">${c.archived ? '記録するときの一覧に、また出るようになります' : `${used ? `記録 ${used}件はそのまま残ります` : 'まだ記録はありません'}。あとで戻せます`}</span></span></button>
       </section>`}
+
     </div>`;
 }
 
@@ -1335,9 +1340,15 @@ async function saveCategory() {
 
 async function toggleArchiveCategory() {
   csheet.archived = !csheet.archived;
-  const hidden = csheet.archived;
+  const { id, name, archived } = csheet;
   await saveCategory();
-  toast(hidden ? '非表示にしました' : 'もう一度表示しました');
+  // Deleting only hides it (records keep their category), so it can come straight back.
+  if (archived) toast(`「${name}」を削除しました`, { label: '元に戻す', run: async () => {
+    const cat = { ...state.categories.find((x) => x.id === id), archived: false };
+    state.categories = state.categories.map((x) => (x.id === id ? cat : x));
+    await db.put('categories', cat); render();
+  } });
+  else toast(`「${name}」を戻しました`);
 }
 
 // ---------- duplicate recurring items ----------
@@ -1522,6 +1533,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'c-tag') { csheet.defaultTag = el.dataset.v; refreshCategorySheet(); }
   else if (a === 'c-save') once(saveCategory);
   else if (a === 'c-archive') toggleArchiveCategory();
+  else if (a === 'c-icons') { csheet.showIcons = true; refreshCategorySheet(); }
   else if (a === 'pick') $('#' + el.dataset.input).click();
   else if (a === 'backup') backup();
   else if (a === 'wipe') wipeAll();
