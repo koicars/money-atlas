@@ -99,3 +99,12 @@ test('one overall budget is used only while no category has its own', () => {
   const s = todaySummary({ budget: { standard: {}, simple: 31000 }, categories, entries: [], today: '2026-12-01' });
   assert.equal(s.today, 1000);
 });
+
+test('the chosen way of budgeting wins over what happens to be filled in', () => {
+  const categories = [{ id: 'food', kind: 'variable' }, { id: 'hobby', kind: 'variable' }];
+  const month = '2026-12';
+  const budget = { standard: { food: 30000, hobby: 5000 }, simple: 60000 };
+  assert.equal(everydayBudget({ budget: { ...budget, by: 'total' }, categories, entries: [], month }), 60000);
+  assert.equal(everydayBudget({ budget: { ...budget, by: 'category' }, categories, entries: [], month }), 35000);
+  assert.equal(everydayBudget({ budget: { standard: {}, simple: 60000, by: 'category' }, categories, entries: [], month }), 0);
+});

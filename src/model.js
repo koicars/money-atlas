@@ -62,6 +62,8 @@ export const CARRYOVER = /** @type {const} */ ([
  * @typedef {Object} Budget
  * @property {Object<string, number>} standard            categoryId -> yen per month
  * @property {Object<string, Object<string, number>>} overrides  'YYYY-MM' -> categoryId -> yen
+ * @property {number} [simple]                 one overall monthly amount for everyday spending
+ * @property {'total'|'category'} [by]         which of the two sets everyday spending (missing in older data)
  */
 
 /** Emoji icons used by version 0.3.x; kept so they can be converted to line icons. */

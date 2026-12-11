@@ -59,12 +59,14 @@ export function carryInto(budget, category, entries, month) {
 }
 
 /**
- * The month's budget for everyday ('variable') spending: the categories' own budgets (with carry-over)
- * when any is set, else the one overall amount (`budget.simple`) for people who do not split by category.
+ * The month's budget for everyday ('variable') spending: one overall amount (`budget.simple`) when
+ * `budget.by` is 'total', the categories' own budgets (with carry-over) when it is 'category'.
+ * Older data has no `by`: then the categories count when any has a budget.
  */
 export function everydayBudget({ budget, categories, entries, month }) {
   const variable = categories.filter((c) => c.kind === 'variable' && !c.archived);
-  if (!variable.some((c) => budgetFor(budget, c.id, month) > 0)) return budget.simple > 0 ? budget.simple : 0;
+  const by = budget.by ?? (variable.some((c) => budgetFor(budget, c.id, month) > 0) ? 'category' : 'total');
+  if (by === 'total') return budget.simple > 0 ? budget.simple : 0;
   return variable.reduce((s, c) => s + budgetFor(budget, c.id, month) + carryInto(budget, c, entries, month), 0);
 }
 

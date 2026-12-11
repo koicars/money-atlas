@@ -63,3 +63,10 @@ test('breakdown ranks categories with share, budget and overspend', () => {
   assert.equal(rows[1].over, true);
   assert.equal(rows[0].limit, 0, 'fixed costs have no budget');
 });
+
+test('breakdown leaves everyday budgets out while one overall amount is used', () => {
+  const budget = { startMonth: '2026-11', standard: { food: 100 }, simple: 5000, by: 'total' };
+  const rows = breakdown([e('2026-11-01', 'food', 300)], cats, budget, '2026-11');
+  assert.equal(rows[0].limit, 0);
+  assert.equal(rows[0].over, false);
+});

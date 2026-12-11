@@ -66,11 +66,13 @@ export function categorySeries(entries, categoryId, endMonth, n = 12) {
 export function breakdown(entries, categories, budget, month) {
   const spent = spentByCategory(entries, month);
   const total = Object.values(spent).reduce((s, v) => s + v, 0);
+  // With one overall budget, everyday categories keep their old amounts but none of them counts.
+  const counts = (c) => c.kind === 'sinking' || (c.kind === 'variable' && budget.by !== 'total');
   return categories
-    .filter((c) => spent[c.id] || (!c.archived && c.kind !== 'fixed' && budgetFor(budget, c.id, month)))
+    .filter((c) => spent[c.id] || (!c.archived && counts(c) && budgetFor(budget, c.id, month)))
     .map((c) => {
       const amount = spent[c.id] ?? 0;
-      const limit = c.kind === 'fixed' ? 0 : budgetFor(budget, c.id, month) + carryInto(budget, c, entries, month);
+      const limit = counts(c) ? budgetFor(budget, c.id, month) + carryInto(budget, c, entries, month) : 0;
       return { category: c, amount, share: total ? amount / total : 0, limit, over: limit > 0 && amount > limit };
     })
     .sort((a, b) => b.amount - a.amount);
