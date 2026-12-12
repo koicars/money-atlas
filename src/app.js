@@ -159,9 +159,13 @@ function viewToday() {
     const w = (v) => (v > 0 ? `max(3px, ${(v * 100).toFixed(2)}%)` : '0');
     return { need, bar: `<span class="mix-bar"><i class="seg-grow" style="width:${w(x.share)}"></i><i class="seg-need" style="flex:1"></i><i class="seg-waste" style="width:${w(x.wasteShare)}"></i></span>` };
   };
-  let growBody = '<span class="t-sub">記録がたまると出ます</span>';
+  // A share from a few days of records says little (one lunch reads as "0% GROW"), so wait two weeks.
+  const oldest = state.entries.at(-1)?.date;
+  const daysIn = oldest ? Math.round((new Date(t) - new Date(oldest)) / 864e5) + 1 : 0;
+  const WAIT_DAYS = 14;
+  let growBody = `<span class="t-sub">${oldest ? `記録が2週間分たまると出ます（あと${WAIT_DAYS - daysIn}日）` : '記録がたまると出ます'}</span>`;
   let growLabel = 'まだなし';
-  if (g.share !== null) {
+  if (g.share !== null && daysIn >= WAIT_DAYS) {
     const now = parts(g);
     const diff = before.share !== null ? (g.share - before.share) * 100 : null;
     const change = diff === null ? '' : `<span class="t-change ${diff >= 0 ? 'up' : 'down'}">1年前より ${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}pt</span>`;
@@ -176,7 +180,7 @@ function viewToday() {
   }
   const grow = `
     <button class="home-tile wide" data-action="tab" data-tab="report" aria-label="直近1年の使い方。${growLabel}。Insights を開く">
-      <span class="t-head"><span class="t-label">自己投資の割合</span>${before.share === null ? '<span class="t-sub">直近1年</span>' : ''}</span>
+      <span class="t-head"><span class="t-label">自己投資の割合</span>${before.share === null && daysIn >= WAIT_DAYS ? '<span class="t-sub">直近1年</span>' : ''}</span>
       ${growBody}
     </button>`;
   // Below, today's allowance: the number on the left, the month on the right.
@@ -431,7 +435,10 @@ function trendChart(series, selected) {
 
 function categoryTrendChart(series, cat) {
   const max = niceMax(Math.max(1, ...series.map((r) => r.amount)));
-  const avg = Math.round(series.reduce((s, r) => s + r.amount, 0) / series.length);
+  // Average over the months since recording began, not over empty months before it.
+  const first = state.entries.at(-1)?.date.slice(0, 7) ?? '';
+  const counted = series.filter((r) => r.month >= first);
+  const avg = Math.round(counted.reduce((s, r) => s + r.amount, 0) / Math.max(1, counted.length));
   const last = series.length - 1;
   return `
     <div class="chart-head"><span class="chart-value">${yen(avg)}</span><span class="chart-sub">月平均 · ${esc(cat.name)}</span></div>
@@ -544,7 +551,7 @@ function viewBudgetStandard() {
   const input = (c) => `<span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(c.name)}の毎月の予算">`;
   // With one overall amount, everyday categories are only names to tap (to rename or change the icon).
   const everyday = ofKind('variable').map((c) => by === 'total'
-    ? `<button class="row plain" data-action="c-edit" data-id="${esc(c.id)}">${ico(c.id)}<span class="main"><span class="title">${esc(c.name)}</span></span>${chev}</button>`
+    ? `<button class="row plain" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(c.name)}を編集">${ico(c.id)}<span class="main"><span class="title">${esc(c.name)}</span></span>${chev}</button>`
     : `<div class="row plain">${nameBtn(c)}${input(c)}</div>`).join('');
   const sinking = ofKind('sinking').map((c) => `<div class="row plain">${nameBtn(c)}${input(c)}</div>`).join('');
   const fixed = ofKind('fixed').map((c) => `<div class="row plain">${nameBtn(c)}<span class="fixed-amount">${plannedFor(c.id) ? yen(plannedFor(c.id)) : '<span class="faint">なし</span>'}</span></div>`).join('');
@@ -904,6 +911,7 @@ function sheetMarkup() {
       <div class="amount-hint">${esc(sheetHint())}</div>
       <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(c.name)}</span></button>`).join('')}</div>
       <div class="seg" role="group" aria-label="タグ" style="margin-top:10px">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
+      ${showTagHint() ? `<p class="tag-hint tag-${sheet.tag}">${TAG_HINT[sheet.tag]}</p>` : ''}
       <section class="group" style="margin-top:10px">
         <label class="field-row date-row"><span>日付</span><span class="date-chip">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}" aria-label="日付"></span></label>
         <div class="field-row"><label for="f-memo">内容</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="なし" autocomplete="off" enterkeyhint="done"></div>
@@ -975,6 +983,14 @@ function dateChipLabel(iso) {
   if (iso === isoDate(y)) return '昨日';
   return `${d.getMonth() + 1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`;
 }
+
+/** What each tag means, said under the tags while someone is new (or has just picked one). */
+const TAG_HINT = {
+  need: '暮らしに必要なもの（食費・日用品など）',
+  grow: '自分を育てるもの（本・講座・学びの道具など）',
+  waste: 'あとから見てムダだったもの',
+};
+const showTagHint = () => state.entries.length < 30 || !!sheet?.tagTapped;
 
 function refreshSheet() {
   const focused = document.activeElement?.dataset?.field;
@@ -1495,6 +1511,7 @@ async function wipeAll() {
   state.entries = []; state.categories = []; state.budget = { standard: {}, overrides: {}, startMonth: null };
   state.settings = { theme: 'auto', lastBackup: null, since: new Date().toISOString() };
   await load(); applyTheme(); render(); toast('削除しました');
+  if (needsWelcome()) { welcome = { step: 1, amountText: '' }; showWelcome(); }
 }
 
 // ---------- events ----------
@@ -1547,7 +1564,7 @@ document.addEventListener('click', async (ev) => {
     if (el.dataset.key === '=' && !isCalculation(sheet.amount)) once(saveSheet);
     else pressKey(el.dataset.key);
   }
-  else if (a === 'tag') { sheet.tag = el.dataset.tag; sheet.tagTouched = true; refreshSheet(); }
+  else if (a === 'tag') { sheet.tag = el.dataset.tag; sheet.tagTouched = true; sheet.tagTapped = true; refreshSheet(); }
   else if (a === 'cat') {
     sheet.categoryId = el.dataset.cat;
     if (!sheet.tagTouched) sheet.tag = catById(sheet.categoryId)?.defaultTag ?? 'need';
@@ -1746,12 +1763,106 @@ document.addEventListener('visibilitychange', async () => {
   if (record && !(sheet || rsheet || csheet || ysheet)) openSheet(null);
 });
 
+// ---------- first run ----------
+// Three short steps for someone opening the app for the first time: what it is for,
+// one monthly amount, and where recurring payments go. Never shown once there are records.
+let welcome = null; // { step: 1..3, amountText }
+const needsWelcome = () => !state.settings.welcomed && !state.entries.length;
+
+function welcomeMarkup() {
+  const dots = [1, 2, 3].map((n) => `<i class="${n === welcome.step ? 'on' : ''}"></i>`).join('');
+  const head = `<div class="wl-top"><span class="wl-dots" aria-label="${welcome.step} / 3">${dots}</span><button class="text-btn" data-action="wl-done">スキップ</button></div>`;
+  if (welcome.step === 1) return `${head}
+    <div class="wl-body">
+      <img class="wl-icon" src="icons/icon-180.png" alt="">
+      <h1>Money Atlas へようこそ</h1>
+      <p>使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すための家計簿です。</p>
+      <p class="wl-k">記録するときに、3つから選びます</p>
+      <div class="wl-tags">
+        <div><b class="tag-need">NEED</b><span>${TAG_HINT.need}</span></div>
+        <div><b class="tag-grow">GROW</b><span>${TAG_HINT.grow}</span></div>
+        <div><b class="tag-waste">WASTE</b><span>${TAG_HINT.waste}</span></div>
+      </div>
+      <p>Home には、自分で選んで使ったお金のうち GROW がどれだけかが出ます。この割合を少しずつ増やしていくのが目標です。</p>
+    </div>
+    <div class="wl-foot"><button class="btn primary block" data-action="wl-next">次へ</button></div>`;
+  if (welcome.step === 2) return `${head}
+    <div class="wl-body">
+      <h1>1か月に使うお金は？</h1>
+      <p>食費や日用品など、ふだんの出費に使う金額です。家賃やサブスクは入れません。</p>
+      <label class="wl-amount"><span class="yen">¥</span><input id="wl-amount" inputmode="numeric" data-wfield="amountText" value="${welcome.amountText ? num(Number(welcome.amountText)) : ''}" placeholder="50,000" aria-label="1か月に使うお金"></label>
+      <p class="note">この金額から、今日あといくら使えるかを毎日出します。あとで Settings の「カテゴリと予算」で変えたり、カテゴリごとに分けたりできます。</p>
+    </div>
+    <div class="wl-foot">
+      <button class="btn primary block" data-action="wl-next">次へ</button>
+      <button class="text-btn wl-later" data-action="wl-skip-budget">あとで決める</button>
+    </div>`;
+  return `${head}
+    <div class="wl-body">
+      <h1>家賃やサブスクは？</h1>
+      <p>Recurring に登録しておくと、支払日に自動で記録されます。サブスクは更新の数日前に Home でお知らせするので、続けるか見直すきっかけになります。</p>
+      <p class="note">使い方は、いつでも Settings の「使い方」で見られます。</p>
+    </div>
+    <div class="wl-foot">
+      <button class="btn primary block" data-action="wl-recurring">Recurring に登録する</button>
+      <button class="text-btn wl-later" data-action="wl-done">あとで（記録をはじめる）</button>
+    </div>`;
+}
+
+function showWelcome() {
+  let el = $('#welcome');
+  if (!welcome) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'welcome'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'はじめに');
+    document.body.append(el);
+  }
+  el.innerHTML = welcomeMarkup();
+  el.scrollTop = 0;
+}
+
+async function saveWelcomeBudget() {
+  const v = Number(welcome.amountText || 0);
+  if (v > 0) {
+    state.budget.simple = v; state.budget.by = 'total';
+    state.budget.startMonth ??= monthOf(new Date());
+    await saveBudget();
+  }
+}
+
+async function finishWelcome(then) {
+  welcome = null; showWelcome();
+  state.settings.welcomed = true; await saveSettings();
+  if (then === 'recurring') { state.tab = 'recurring'; state.settingsView = 'main'; render(); scrollTo(0, 0); return; }
+  state.tab = 'today'; render();
+  if (then === 'record') openSheet(null);
+}
+
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('#welcome [data-action]');
+  if (!el || !welcome) return;
+  const a = el.dataset.action;
+  if (a === 'wl-next') { if (welcome.step === 2) await saveWelcomeBudget(); welcome.step += 1; showWelcome(); }
+  else if (a === 'wl-skip-budget') { welcome.amountText = ''; welcome.step = 3; showWelcome(); }
+  else if (a === 'wl-recurring') await finishWelcome('recurring');
+  else if (a === 'wl-done') await finishWelcome(welcome.step === 3 ? 'record' : 'home');
+});
+document.addEventListener('input', (ev) => {
+  if (ev.target.dataset?.wfield !== 'amountText' || !welcome) return;
+  welcome.amountText = ev.target.value.replace(/[^0-9]/g, '');
+});
+document.addEventListener('change', (ev) => {
+  if (ev.target.dataset?.wfield !== 'amountText' || !welcome) return;
+  ev.target.value = welcome.amountText ? num(Number(welcome.amountText)) : '';
+});
+
 // ---------- boot ----------
 (async () => {
   await load();
   applyTheme();
   render();
-  if (startOnRecord() && state.entries.length > 0) openSheet(null);
+  if (needsWelcome()) { welcome = { step: 1, amountText: '' }; showWelcome(); }
+  else if (startOnRecord() && state.entries.length > 0) openSheet(null);
   db.persist();
   setTimeout(offerDuplicateCleanup, 400);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
