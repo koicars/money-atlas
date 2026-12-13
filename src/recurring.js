@@ -2,6 +2,7 @@
 // Pure functions over plain data, so they are easy to test.
 
 import { isoDate } from './budget.js';
+import { L } from './i18n.js';
 
 const DAY = 864e5;
 const pad = (n) => String(n).padStart(2, '0');
@@ -124,9 +125,9 @@ export function toICS(r, stamp = new Date()) {
     `DTSTART;VALUE=DATE:${ymd}`,
     `DTEND;VALUE=DATE:${dayAfter}`,
     `RRULE:FREQ=${r.cycle === 'yearly' ? 'YEARLY' : 'MONTHLY'}`,
-    `SUMMARY:${escText(`${r.name} の更新（¥${r.amount.toLocaleString('ja-JP')}）`)}`,
-    `DESCRIPTION:${escText('今から新しく契約するとしても、払いますか？ — Money Atlas')}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escText(`${r.name} があと${days}日で更新`)}`, `TRIGGER:${trigger}`, 'END:VALARM',
+    `SUMMARY:${escText(L(`${r.name} の更新（¥${r.amount.toLocaleString('ja-JP')}）`, `${r.name} renews (¥${r.amount.toLocaleString('en-US')})`))}`,
+    `DESCRIPTION:${escText(L('今から新しく契約するとしても、払いますか？ — Money Atlas', 'Would you sign up for it again today? — Money Atlas'))}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escText(L(`${r.name} があと${days}日で更新`, `${r.name} renews in ${days} ${days === 1 ? 'day' : 'days'}`))}`, `TRIGGER:${trigger}`, 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR', '',
   ].join('\r\n');
 }

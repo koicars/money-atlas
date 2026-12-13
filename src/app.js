@@ -8,11 +8,16 @@ import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.j
 import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
+import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.17.0';
-const KIND_LABEL = { fixed: '固定費', subscription: 'サブスク', savings: '先取り貯蓄' };
+const VERSION = '0.18.0';
+const KIND_LABEL = {
+  get fixed() { return L('固定費', 'Bills'); },
+  get subscription() { return L('サブスク', 'Subscriptions'); },
+  get savings() { return L('先取り貯蓄', 'Savings'); },
+};
+const KIND_ADD = { get fixed() { return L('＋ 固定費を追加', '＋ Add a bill'); }, get subscription() { return L('＋ サブスクを追加', '＋ Add a subscription'); }, get savings() { return L('＋ 先取り貯蓄を追加', '＋ Add savings'); } };
 const TAG_LABEL = { need: 'NEED', grow: 'GROW', waste: 'WASTE' };
-const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
 const state = {
   entries: [],        // newest first
@@ -37,10 +42,14 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const yen = (n) => (n < 0 ? '−' : '') + '¥' + Math.abs(n).toLocaleString('ja-JP');
 const num = (n) => Math.abs(n).toLocaleString('ja-JP');
 /** For small tiles: a million yen or more as 万 (¥123.5万), so the figure stays whole. */
-const yenShort = (n) => (Math.abs(n) >= 1e6 ? `${n < 0 ? '−' : ''}¥${(Math.abs(n) / 1e4).toFixed(Math.abs(n) >= 1e7 ? 0 : 1)}万` : yen(n));
+const yenShort = (n) => (Math.abs(n) >= 1e6
+  ? `${n < 0 ? '−' : ''}¥${L(`${(Math.abs(n) / 1e4).toFixed(Math.abs(n) >= 1e7 ? 0 : 1)}万`, `${(Math.abs(n) / 1e6).toFixed(Math.abs(n) >= 1e8 ? 0 : 1)}M`)}`
+  : yen(n));
 const today = () => isoDate(new Date());
 const catById = (id) => state.categories.find((c) => c.id === id);
-const catName = (id) => catById(id)?.name ?? id;
+const catName = (id) => (catById(id) ? categoryName(catById(id)) : id);
+/** A category's name as shown (English for an untouched built-in one in English). */
+const cname = (c) => categoryName(c);
 const catIcon = (id) => catById(id)?.icon ?? FALLBACK_ICON;
 const ico = (id) => `<span class="cat-icon" aria-hidden="true">${iconSvg(catIcon(id), 17)}</span>`;
 const startOnRecord = () => state.settings.startOnRecord !== false;
@@ -48,12 +57,10 @@ const newId = () => 'e-' + Date.now().toString(36) + Math.random().toString(36).
 function dateLabel(iso) {
   const d = new Date(iso + 'T00:00:00');
   const t = today();
-  if (iso === t) return '今日';
-  if (iso === isoDate(new Date(Date.now() - 864e5))) return '昨日';
-  const sameYear = iso.slice(0, 4) === t.slice(0, 4);
-  return `${sameYear ? '' : d.getFullYear() + '年'}${d.getMonth() + 1}月${d.getDate()}日`;
+  if (iso === t) return L('今日', 'Today');
+  if (iso === isoDate(new Date(Date.now() - 864e5))) return L('昨日', 'Yesterday');
+  return dayLabel(iso, t.slice(0, 4));
 }
-function monthLabel(m) { const [y, mm] = m.split('-'); return `${y}年${Number(mm)}月`; }
 function sortEntries() { state.entries.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt.localeCompare(a.createdAt))); }
 
 let toastTimer;
@@ -163,58 +170,62 @@ function viewToday() {
   const oldest = state.entries.at(-1)?.date;
   const daysIn = oldest ? Math.round((new Date(t) - new Date(oldest)) / 864e5) + 1 : 0;
   const WAIT_DAYS = 14;
-  let growBody = `<span class="t-sub">${oldest ? `記録が2週間分たまると出ます（あと${WAIT_DAYS - daysIn}日）` : '記録がたまると出ます'}</span>`;
-  let growLabel = 'まだなし';
+  let growBody = `<span class="t-sub">${oldest
+    ? L(`記録が2週間分たまると出ます（あと${WAIT_DAYS - daysIn}日）`, `Shows after two weeks of records (${WAIT_DAYS - daysIn} ${WAIT_DAYS - daysIn === 1 ? 'day' : 'days'} to go)`)
+    : L('記録がたまると出ます', 'Shows once you have some records')}</span>`;
+  let growLabel = L('まだなし', 'not yet');
   if (g.share !== null && daysIn >= WAIT_DAYS) {
     const now = parts(g);
     const diff = before.share !== null ? (g.share - before.share) * 100 : null;
-    const change = diff === null ? '' : `<span class="t-change ${diff >= 0 ? 'up' : 'down'}">1年前より ${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}pt</span>`;
+    const change = diff === null ? '' : `<span class="t-change ${diff >= 0 ? 'up' : 'down'}">${L(`1年前より ${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}pt`, `${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)} pts vs. a year ago`)}</span>`;
     const rows = before.share !== null
-      ? `<span class="mix-row"><span class="mix-k">直近1年</span>${now.bar}</span><span class="mix-row"><span class="mix-k">1年前</span>${parts(before).bar}</span>`
+      ? `<span class="mix-row"><span class="mix-k">${L('直近1年', 'Past year')}</span>${now.bar}</span><span class="mix-row"><span class="mix-k">${L('1年前', 'Year before')}</span>${parts(before).bar}</span>`
       : `<span class="mix-row">${now.bar}</span>`;
     growBody = `
       <span class="t-line"><span class="t-value grow">${pct(g.share)}<span class="u">%</span></span>${change}</span>
       <span class="mix" aria-hidden="true">${rows}</span>
       <span class="mix-legend" aria-hidden="true"><span><i class="dot seg-grow"></i>GROW ${pct(g.share)}%</span><span><i class="dot seg-need"></i>NEED ${pct(now.need)}%</span><span><i class="dot seg-waste"></i>WASTE ${pct(g.wasteShare)}%</span></span>`;
-    growLabel = `自己投資 ${pct(g.share)}%、必要 ${pct(now.need)}%、無駄 ${pct(g.wasteShare)}%${diff === null ? '' : `、1年前より ${diff >= 0 ? 'プラス' : 'マイナス'}${Math.abs(diff).toFixed(1)}ポイント`}`;
+    growLabel = L(
+      `自己投資 ${pct(g.share)}%、必要 ${pct(now.need)}%、無駄 ${pct(g.wasteShare)}%${diff === null ? '' : `、1年前より ${diff >= 0 ? 'プラス' : 'マイナス'}${Math.abs(diff).toFixed(1)}ポイント`}`,
+      `Growth ${pct(g.share)}%, needs ${pct(now.need)}%, waste ${pct(g.wasteShare)}%${diff === null ? '' : `, ${diff >= 0 ? 'up' : 'down'} ${Math.abs(diff).toFixed(1)} points from a year ago`}`);
   }
   const grow = `
-    <button class="home-tile wide" data-action="tab" data-tab="report" aria-label="直近1年の使い方。${growLabel}。Insights を開く">
-      <span class="t-head"><span class="t-label">自己投資の割合</span>${before.share === null && daysIn >= WAIT_DAYS ? '<span class="t-sub">直近1年</span>' : ''}</span>
+    <button class="home-tile wide" data-action="tab" data-tab="report" aria-label="${L(`直近1年の使い方。${growLabel}。分析を開く`, `Your past year: ${growLabel}. Opens Insights`)}">
+      <span class="t-head"><span class="t-label">${L('自己投資の割合', 'Invested in yourself')}</span>${before.share === null && daysIn >= WAIT_DAYS ? `<span class="t-sub">${L('直近1年', 'Past year')}</span>` : ''}</span>
       ${growBody}
     </button>`;
   // Below, today's allowance: the number on the left, the month on the right.
   const allowance = s.budget > 0 ? `
     <div class="home-tile wide row-tile">
       <span class="t-main">
-        <span class="t-label">今日使える</span>
+        <span class="t-label">${L('今日使える', 'Left for today')}</span>
         <span class="t-value${s.today < 0 ? ' negative' : ''}"><span class="u">${s.today < 0 ? '−' : ''}¥</span>${num(s.today)}</span>
       </span>
       <span class="t-side">
-        <span class="t-sub">今月の残り ${yenShort(s.left)}</span>
-        <span class="t-sub">あと${s.daysLeft}日</span>
+        <span class="t-sub">${L(`今月の残り ${yenShort(s.left)}`, `${yenShort(s.left)} left this month`)}</span>
+        <span class="t-sub">${L(`あと${s.daysLeft}日`, `${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go`)}</span>
       </span>
     </div>`
     : `
     <button class="home-tile wide row-tile" data-action="open-budget">
       <span class="t-main">
-        <span class="t-label">今日使える</span>
+        <span class="t-label">${L('今日使える', 'Left for today')}</span>
         <span class="t-value">—</span>
       </span>
       <span class="t-side">
-        <span class="t-sub">予算を決めると出ます</span>
-        <span class="t-sub link">予算を設定する</span>
+        <span class="t-sub">${L('予算を決めると出ます', 'Shows once you set a budget')}</span>
+        <span class="t-sub link">${L('予算を設定する', 'Set a budget')}</span>
       </span>
     </button>`;
 
-  const list = state.entries.length ? recentByDay() : '<section class="group"><div class="empty">まだ記録がありません。下の ＋ から記録できます。</div></section>';
+  const list = state.entries.length ? recentByDay() : `<section class="group"><div class="empty">${L('まだ記録がありません。下の ＋ から記録できます。', 'No records yet. Tap ＋ below to add one.')}</div></section>`;
   // The one time the app speaks up: money is about to leave on its own.
   const soon = upcoming(state.recurring, t);
   const renewal = soon.length ? `
     <section class="group renewal">
       <button class="row plain entry-row" data-action="tab" data-tab="recurring">
         <span class="tile-icon brand" aria-hidden="true">${iconSvg('repeat', 18)}</span>
-        <span class="main stack"><span class="title">${esc(soon[0].name)}</span><span class="sub soon">${soon[0].days === 0 ? '今日更新' : `あと${soon[0].days}日で更新`}${soon.length > 1 ? ` · ほか${soon.length - 1}件` : ''}</span></span>
+        <span class="main stack"><span class="title">${esc(soon[0].name)}</span><span class="sub soon">${soon[0].days === 0 ? L('今日更新', 'Renews today') : L(`あと${soon[0].days}日で更新`, `Renews in ${soon[0].days} ${soon[0].days === 1 ? 'day' : 'days'}`)}${soon.length > 1 ? L(` · ほか${soon.length - 1}件`, ` · ${soon.length - 1} more`) : ''}</span></span>
         <span class="amount">${yen(soon[0].amount)}</span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
@@ -222,17 +233,17 @@ function viewToday() {
   const more = state.entries.length ? `
     <section class="group" style="margin-top:12px">
       <button class="row plain" data-action="home-view" data-view="records">
-        <span class="main"><span class="title">すべての記録</span><span class="sub">月ごとに見る・探す</span></span>
+        <span class="main"><span class="title">${L('すべての記録', 'All records')}</span><span class="sub">${L('月ごとに見る・探す', 'By month, or search')}</span></span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>` : '';
   return `
     <div class="topbar"></div>
-    <h1 class="large-title">Home</h1>
+    <h1 class="large-title">${L('ホーム', 'Home')}</h1>
     ${installHint()}
     <div class="home-tiles">${grow}${allowance}</div>
     ${renewal}
-    ${state.entries.length ? `<div class="section-head"><span>最近の記録</span><button class="link-btn with-icon" data-action="home-view" data-view="records">${ICON.search}すべて・検索</button></div>` : ''}
+    ${state.entries.length ? `<div class="section-head"><span>${L('最近の記録', 'Recent')}</span><button class="link-btn with-icon" data-action="home-view" data-view="records">${ICON.search}${L('すべて・検索', 'All & search')}</button></div>` : ''}
     ${list}
     ${more}`;
 }
@@ -244,12 +255,12 @@ function viewToday() {
 function installHint() {
   if (navigator.standalone !== false || state.settings.installHintClosed) return '';
   return `
-    <section class="hint-card" aria-label="ホーム画面に追加">
+    <section class="hint-card" aria-label="${L('ホーム画面に追加', 'Add to Home Screen')}">
       <div class="hint-text">
-        <span class="hint-title">ホーム画面に追加しましょう</span>
-        <span>Safari のままだと、しばらく開かないうちにデータが消えることがあります。共有ボタンから「ホーム画面に追加」を選ぶと、アプリとして使え、データも消えにくくなります。</span>
+        <span class="hint-title">${L('ホーム画面に追加しましょう', 'Add it to your Home Screen')}</span>
+        <span>${L('Safari のままだと、しばらく開かないうちにデータが消えることがあります。共有ボタンから「ホーム画面に追加」を選ぶと、アプリとして使え、データも消えにくくなります。', 'In Safari, data can be cleared if you don’t open the site for a while. Tap Share, then “Add to Home Screen” to use it as an app and keep your data safer.')}</span>
       </div>
-      <button class="icon-btn" data-action="install-hint-close" aria-label="閉じる">${ICON.close}</button>
+      <button class="icon-btn" data-action="install-hint-close" aria-label="${L('閉じる', 'Close')}">${ICON.close}</button>
     </section>`;
 }
 
@@ -257,8 +268,8 @@ function installHint() {
 function viewRecords() {
   return `
     <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="home-view" data-view="main">${ICON.left}Home</button></div>
-    <h1 class="large-title">すべての記録</h1>
-    <label class="search-field">${ICON.search}<input type="search" id="rec-q" data-rec-query enterkeyhint="search" autocomplete="off" placeholder="内容・カテゴリ・金額で探す" value="${esc(state.recQuery)}" aria-label="記録を探す"></label>
+    <h1 class="large-title">${L('すべての記録', 'All records')}</h1>
+    <label class="search-field">${ICON.search}<input type="search" id="rec-q" data-rec-query enterkeyhint="search" autocomplete="off" placeholder="${L('内容・カテゴリ・金額で探す', 'Search by note, category or amount')}" value="${esc(state.recQuery)}" aria-label="${L('記録を探す', 'Search records')}"></label>
     <div id="rec-body">${recordsBody()}</div>`;
 }
 
@@ -267,11 +278,11 @@ function recordsBody() {
   if (q) {
     const digits = q.replace(/[¥￥,円\s]/g, '');
     const byAmount = /^\d+$/.test(digits);
-    const hits = state.entries.filter((e) => (e.memo ?? '').toLowerCase().includes(q) || catName(e.categoryId).toLowerCase().includes(q) || (byAmount && String(e.amount).includes(digits)));
+    const hits = state.entries.filter((e) => (e.memo ?? '').toLowerCase().includes(q) || catName(e.categoryId).toLowerCase().includes(q) || (catById(e.categoryId)?.name ?? '').toLowerCase().includes(q) || (byAmount && String(e.amount).includes(digits)));
     const shown = hits.slice(0, 200);
     return `
-      <div class="section-head"><span>${hits.length.toLocaleString('ja-JP')} 件${hits.length > shown.length ? '（新しい200件を表示）' : ''}</span><span>${yen(hits.reduce((s, e) => s + e.amount, 0))}</span></div>
-      ${shown.length ? dayGroups(shown) : '<section class="group"><div class="empty">見つかりませんでした。</div></section>'}`;
+      <div class="section-head"><span>${count(hits.length, '件', 'record')}${hits.length > shown.length ? L('（新しい200件を表示）', ' (showing the latest 200)') : ''}</span><span>${yen(hits.reduce((s, e) => s + e.amount, 0))}</span></div>
+      ${shown.length ? dayGroups(shown) : `<section class="group"><div class="empty">${L('見つかりませんでした。', 'Nothing found.')}</div></section>`}`;
   }
   const m = state.recMonth;
   const items = state.entries.filter((e) => e.date.startsWith(m));
@@ -279,13 +290,13 @@ function recordsBody() {
   return `
     <section class="group pad" style="margin-top:12px">
       <div class="month-nav">
-        <button class="icon-btn" data-action="rec-month" data-step="-1" aria-label="前の月" ${m <= first ? 'disabled' : ''}>${ICON.left}</button>
+        <button class="icon-btn" data-action="rec-month" data-step="-1" aria-label="${L('前の月', 'Previous month')}" ${m <= first ? 'disabled' : ''}>${ICON.left}</button>
         <span class="label">${monthLabel(m)}</span>
-        <button class="icon-btn" data-action="rec-month" data-step="1" aria-label="次の月" ${m >= monthOf(new Date()) ? 'disabled' : ''}>${ICON.right}</button>
+        <button class="icon-btn" data-action="rec-month" data-step="1" aria-label="${L('次の月', 'Next month')}" ${m >= monthOf(new Date()) ? 'disabled' : ''}>${ICON.right}</button>
       </div>
-      <div class="rec-total"><span>${items.length.toLocaleString('ja-JP')} 件</span><span>${yen(items.reduce((s, e) => s + e.amount, 0))}</span></div>
+      <div class="rec-total"><span>${count(items.length, '件', 'record')}</span><span>${yen(items.reduce((s, e) => s + e.amount, 0))}</span></div>
     </section>
-    ${items.length ? dayGroups(items) : '<section class="group" style="margin-top:12px"><div class="empty">この月の記録はありません。</div></section>'}`;
+    ${items.length ? dayGroups(items) : `<section class="group" style="margin-top:12px"><div class="empty">${L('この月の記録はありません。', 'No records this month.')}</div></section>`}`;
 }
 
 /** The latest ~40 records, one group per day (the day's last record is never cut off). */
@@ -308,19 +319,11 @@ function dayGroups(items) {
     if (last?.date === e.date) last.items.push(e); else days.push({ date: e.date, items: [e] });
   }
   return days.map((d) => `
-    <div class="section-head day-head"><span>${d.date === today() ? 'Today' : shortDate(d.date)}</span><span>${yen(d.items.reduce((s, e) => s + e.amount, 0))}</span></div>
+    <div class="section-head day-head"><span>${d.date === today() ? L('今日', 'Today') : listDay(d.date, today())}</span><span>${yen(d.items.reduce((s, e) => s + e.amount, 0))}</span></div>
     <section class="group">${d.items.map(entryRow).join('')}</section>`).join('');
 }
 
 /** Date for list rows: "Sunday, 29" this month; "Fri, Oct 31" (plus the year for older years) otherwise. */
-const WD_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function shortDate(iso) {
-  const t = today();
-  const d = new Date(iso + 'T00:00:00');
-  if (iso.slice(0, 7) === t.slice(0, 7)) return `${WD_EN[d.getDay()]}, ${d.getDate()}`;
-  return `${WD_EN[d.getDay()].slice(0, 3)}, ${MON_EN[d.getMonth()]} ${d.getDate()}${iso.slice(0, 4) === t.slice(0, 4) ? '' : ` ’${iso.slice(2, 4)}`}`;
-}
 
 function entryRow(e) {
   const name = catName(e.categoryId);
@@ -337,7 +340,11 @@ function entryRow(e) {
 function budgetBy() {
   return state.budget.by ?? (state.categories.some((c) => c.kind === 'variable' && !c.archived && state.budget.standard[c.id] > 0) ? 'category' : 'total');
 }
-const CAT_KIND_LABEL = { variable: 'ふだん', sinking: 'ためて使う', fixed: '決まった支払い' };
+const CAT_KIND_LABEL = {
+  get variable() { return L('ふだん', 'Everyday'); },
+  get sinking() { return L('ためて使う', 'Saving up'); },
+  get fixed() { return L('決まった支払い', 'Fixed costs'); },
+};
 
 /** Monthly budget totals for Settings: everyday, sinking funds, recurring (planned), and all together. */
 function budgetTotals(month = null) {
@@ -352,7 +359,7 @@ function budgetTotals(month = null) {
 function budgetSummary(month = null) {
   const t = budgetTotals(month);
   return `
-    <div class="hero-label">${month ? `${monthLabel(month)}の予算` : '1か月の予算'}</div>
+    <div class="hero-label">${month ? L(`${monthLabel(month)}の予算`, `Budget for ${monthLabel(month)}`) : L('1か月の予算', 'Monthly budget')}</div>
     <div class="hero-amount" style="font-size:36px;margin:2px 0 8px"><span class="yen">¥</span>${num(t.total)}</div>
     <div class="legend"><span>${CAT_KIND_LABEL.variable}<b>${yen(t.variable)}</b></span><span>${CAT_KIND_LABEL.sinking}<b>${yen(t.sinking)}</b></span><span>${CAT_KIND_LABEL.fixed}<b>${yen(t.fixed)}</b></span></div>`;
 }
@@ -365,7 +372,7 @@ function needsBackup() {
 }
 
 // ---------- charts ----------
-const manYen = (n) => (n >= 10000 ? `¥${Math.round(n / 10000).toLocaleString('ja-JP')}万` : yen(n));
+const manYen = (n) => (n >= 10000 ? L(`¥${Math.round(n / 10000).toLocaleString('ja-JP')}万`, `¥${Math.round(n / 1000).toLocaleString('en-US')}k`) : yen(n));
 function niceMax(v) {
   if (v <= 0) return 10000;
   const step = 10 ** Math.floor(Math.log10(v));
@@ -375,7 +382,7 @@ function niceMax(v) {
 
 function paceChart(p, month) {
   if (!p.variableBudget && !p.fixed) {
-    return '<p class="note" style="padding:4px 0 0">毎月の予算を設定すると、今月のペースが出ます。</p>';
+    return `<p class="note" style="padding:4px 0 0">${L('毎月の予算を設定すると、今月のペースが出ます。', 'Set a monthly budget to see this month’s pace.')}</p>`;
   }
   const W = 334, H = 200, top = 14, maxY = niceMax(Math.max(p.total, p.actual) * 1.05);
   const x = (d) => ((d - 1) / Math.max(1, p.days - 1)) * W;
@@ -392,26 +399,26 @@ function paceChart(p, month) {
   const labelRight = xd > W * 0.6;
   const diff = Math.round(p.pace - p.actual);
   const status = !p.points.length ? '' : diff >= 0
-    ? `<span class="pace-status good">予算のペースより ${yen(diff)} 少なめ</span>`
-    : `<span class="pace-status over">予算のペースより ${yen(-diff)} 多め</span>`;
+    ? `<span class="pace-status good">${L(`予算のペースより ${yen(diff)} 少なめ`, `${yen(diff)} under budget pace`)}</span>`
+    : `<span class="pace-status over">${L(`予算のペースより ${yen(-diff)} 多め`, `${yen(-diff)} over budget pace`)}</span>`;
   return `
-    <div class="chart-head"><span class="chart-value">${yen(p.actual)}</span><span class="chart-sub">${cur ? `${p.lastDay}日まで` : `予算 ${yen(p.total)}`}</span></div>
+    <div class="chart-head"><span class="chart-value">${yen(p.actual)}</span><span class="chart-sub">${cur ? L(`${p.lastDay}日まで`, `through day ${p.lastDay}`) : L(`予算 ${yen(p.total)}`, `Budget ${yen(p.total)}`)}</span></div>
     ${status}
-    <svg class="chart" viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="${esc(`${monthLabel(month)}の累計支出は固定費を含めて${p.actual}円。予算のペースでは${Math.round(p.pace)}円、予算は${p.total}円`)}">
+    <svg class="chart" viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="${esc(L(`${monthLabel(month)}の累計支出は固定費を含めて${p.actual}円。予算のペースでは${Math.round(p.pace)}円、予算は${p.total}円`, `Spent in ${monthLabel(month)} so far, fixed costs included: ¥${p.actual}. Budget pace: ¥${Math.round(p.pace)}. Budget: ¥${p.total}.`))}">
       ${p.fixed ? `<rect x="0" y="${y(p.fixed).toFixed(1)}" width="${W}" height="${(H - y(p.fixed)).toFixed(1)}" class="fixed-band"></rect>
-      <text x="6" y="${(y(p.fixed) + 14).toFixed(1)}" class="t-fixed">固定費 ${yen(p.fixed)}</text>` : ''}
+      <text x="6" y="${(y(p.fixed) + 14).toFixed(1)}" class="t-fixed">${L('固定費', 'Fixed')} ${yen(p.fixed)}</text>` : ''}
       ${ticks.map((v) => `<line x1="0" x2="${W}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="grid"></line><text x="${W}" y="${(y(v) - 4).toFixed(1)}" text-anchor="end" class="t-axis">${manYen(v)}</text>`).join('')}
       <line x1="0" x2="${W}" y1="${H}" y2="${H}" class="axis"></line>
       <line x1="0" y1="${y(p.fixed).toFixed(1)}" x2="${W}" y2="${y(p.total).toFixed(1)}" class="pace-line"></line>
       ${cur ? `<line x1="${xd.toFixed(1)}" x2="${xd.toFixed(1)}" y1="${top}" y2="${H}" class="today-line"></line>` : ''}
       ${path ? `<path d="${path}" class="actual-line"></path>` : ''}
       ${p.points.length ? `<circle cx="${xd.toFixed(1)}" cy="${y(p.actual).toFixed(1)}" r="5" class="actual-dot"></circle>` : ''}
-      ${p.points.length ? `<text x="${(labelRight ? xd - 8 : xd + 8).toFixed(1)}" y="${(y(p.actual) + 18).toFixed(1)}" text-anchor="${labelRight ? 'end' : 'start'}" class="t-strong">${cur ? '今日 ' : ''}${yen(p.actual)}</text>` : ''}
-      <text x="0" y="${H + 16}" class="t-axis">1日</text>
-      <text x="${x(15).toFixed(1)}" y="${H + 16}" text-anchor="middle" class="t-axis">15日</text>
-      <text x="${W}" y="${H + 16}" text-anchor="end" class="t-axis">${p.days}日</text>
+      ${p.points.length ? `<text x="${(labelRight ? xd - 8 : xd + 8).toFixed(1)}" y="${(y(p.actual) + 18).toFixed(1)}" text-anchor="${labelRight ? 'end' : 'start'}" class="t-strong">${cur ? L('今日 ', 'Today ') : ''}${yen(p.actual)}</text>` : ''}
+      <text x="0" y="${H + 16}" class="t-axis">${L('1日', '1')}</text>
+      <text x="${x(15).toFixed(1)}" y="${H + 16}" text-anchor="middle" class="t-axis">${L('15日', '15')}</text>
+      <text x="${W}" y="${H + 16}" text-anchor="end" class="t-axis">${L(`${p.days}日`, `${p.days}`)}</text>
     </svg>
-    <div class="chart-legend"><span><i class="swatch line-actual"></i>実際</span><span><i class="swatch line-pace"></i>予算のペース</span></div>`;
+    <div class="chart-legend"><span><i class="swatch line-actual"></i>${L('実際', 'Actual')}</span><span><i class="swatch line-pace"></i>${L('予算のペース', 'Budget pace')}</span></div>`;
 }
 
 function trendChart(series, selected) {
@@ -421,11 +428,11 @@ function trendChart(series, selected) {
     const topKey = parts.length ? parts[parts.length - 1][0] : '';
     const segs = parts.map(([k, v]) => `<span class="seg-${k}${k === topKey ? ' top' : ''}" style="height:${Math.max(2, (v / max) * 100).toFixed(2)}%"></span>`).join('');
     const m = Number(r.month.slice(5));
-    return `<button class="trend-col${r.month === selected ? ' on' : ''}" data-action="month-pick" data-month="${r.month}" aria-label="${m}月 ${yen(r.total)}">
+    return `<button class="trend-col${r.month === selected ? ' on' : ''}" data-action="month-pick" data-month="${r.month}" aria-label="${monthShort(r.month)} ${yen(r.total)}">
       <span class="stack">${segs}</span><span class="m">${m}</span></button>`;
   }).join('');
   return `
-    <div class="trend" role="group" aria-label="直近12か月の支出（タップでその月を表示）">
+    <div class="trend" role="group" aria-label="${L('直近12か月の支出（タップでその月を表示）', 'Spending over the past 12 months (tap a month to show it)')}">
       <span class="trend-grid" style="top:calc((100% - 18px) / 2)"><i>${manYen(max / 2)}</i></span>
       <span class="trend-grid" style="top:0"><i>${manYen(max)}</i></span>
       ${cols}
@@ -441,10 +448,10 @@ function categoryTrendChart(series, cat) {
   const avg = Math.round(counted.reduce((s, r) => s + r.amount, 0) / Math.max(1, counted.length));
   const last = series.length - 1;
   return `
-    <div class="chart-head"><span class="chart-value">${yen(avg)}</span><span class="chart-sub">月平均 · ${esc(cat.name)}</span></div>
-    <div class="cat-trend" role="img" aria-label="${esc(`${cat.name}の直近12か月。月平均${avg}円`)}">
-      <span class="avg-line" style="bottom:${((avg / max) * 100).toFixed(2)}%"><i>平均</i></span>
-      ${series.map((r, i) => `<span class="bar${i === last ? ' now' : ''}" style="height:${Math.max(r.amount ? 2 : 0, (r.amount / max) * 100).toFixed(2)}%" title="${Number(r.month.slice(5))}月 ${yen(r.amount)}"></span>`).join('')}
+    <div class="chart-head"><span class="chart-value">${yen(avg)}</span><span class="chart-sub">${L('月平均', 'Monthly average')} · ${esc(cname(cat))}</span></div>
+    <div class="cat-trend" role="img" aria-label="${esc(L(`${cname(cat)}の直近12か月。月平均${avg}円`, `${cname(cat)}, past 12 months. Monthly average ¥${avg}`))}">
+      <span class="avg-line" style="bottom:${((avg / max) * 100).toFixed(2)}%"><i>${L('平均', 'Avg')}</i></span>
+      ${series.map((r, i) => `<span class="bar${i === last ? ' now' : ''}" style="height:${Math.max(r.amount ? 2 : 0, (r.amount / max) * 100).toFixed(2)}%" title="${monthShort(r.month)} ${yen(r.amount)}"></span>`).join('')}
     </div>
     <div class="cat-trend-labels">${series.map((r) => `<span>${Number(r.month.slice(5))}</span>`).join('')}</div>`;
 }
@@ -453,8 +460,8 @@ function viewReport() {
   if (!state.entries.length) {
     return `
     <div class="topbar"></div>
-    <h1 class="large-title">Insights</h1>
-    <section class="group"><div class="empty">記録がたまると、ここに月ごとの使い方や、自己投資（GROW）とムダ（WASTE）の移り変わりが出ます。<br>まずは下の ＋ から記録してみてください。</div></section>`;
+    <h1 class="large-title">${L('分析', 'Insights')}</h1>
+    <section class="group"><div class="empty">${L('記録がたまると、ここに月ごとの使い方や、自己投資（GROW）とムダ（WASTE）の移り変わりが出ます。<br>まずは下の ＋ から記録してみてください。', 'As records build up, this shows how you spend each month and how growth (GROW) and waste (WASTE) change over time.<br>Start by tapping ＋ below.')}</div></section>`;
   }
   const m = state.reportMonth;
   const t = tagTotals(state.entries, m);
@@ -469,9 +476,9 @@ function viewReport() {
   if (!state.reportCat || !catById(state.reportCat)) state.reportCat = (pickable.find((r) => r.category.kind !== 'fixed') ?? pickable[0])?.category.id ?? 'food';
   const catRows = rows.map((r) => {
     const c = r.category;
-    const note = c.kind === 'fixed' ? CAT_KIND_LABEL.fixed : c.kind === 'sinking' ? (r.limit ? `ためた分の残り ${yen(r.limit - r.amount)}` : CAT_KIND_LABEL.sinking) : (r.limit ? `予算 ${yen(r.limit)}` : '');
+    const note = c.kind === 'fixed' ? CAT_KIND_LABEL.fixed : c.kind === 'sinking' ? (r.limit ? L(`ためた分の残り ${yen(r.limit - r.amount)}`, `${yen(r.limit - r.amount)} saved up`) : CAT_KIND_LABEL.sinking) : (r.limit ? L(`予算 ${yen(r.limit)}`, `Budget ${yen(r.limit)}`) : '');
     return `<button class="row plain share-row${c.id === state.reportCat ? ' on' : ''}" data-action="cat-pick" data-cat="${esc(c.id)}">
-      <span class="main"><span class="title">${ico(c.id)}${esc(c.name)}</span><span class="sub${r.over ? ' tag-waste' : ''}">${note}</span></span>
+      <span class="main"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="sub${r.over ? ' tag-waste' : ''}">${note}</span></span>
       <span class="share">${Math.round(r.share * 100)}%</span><span class="amount">${yen(r.amount)}</span>
       <span class="share-bar" aria-hidden="true"><span class="${c.kind === 'fixed' ? 'fixed' : r.over ? 'over' : ''}" style="width:${((r.amount / maxAmount) * 100).toFixed(1)}%"></span></span>
     </button>`;
@@ -479,23 +486,23 @@ function viewReport() {
 
   const chipCats = state.categories.filter((c) => !c.archived && state.entries.some((e) => e.categoryId === c.id && e.date >= addMonths(m, -11) && e.date.slice(0, 7) <= m));
   const reportCat = catById(state.reportCat);
-  const chips = chipCats.map((c) => `<button class="chip" data-action="cat-pick" data-cat="${esc(c.id)}" aria-pressed="${c.id === state.reportCat}">${iconSvg(c.icon, 16)}${esc(c.name)}</button>`).join('');
+  const chips = chipCats.map((c) => `<button class="chip" data-action="cat-pick" data-cat="${esc(c.id)}" aria-pressed="${c.id === state.reportCat}">${iconSvg(c.icon, 16)}${esc(cname(c))}</button>`).join('');
 
   const thisYear = Number(m.slice(0, 4));
   const years = [];
   for (let y = thisYear - 5; y <= thisYear; y++) years.push({ y, ...tagTotals(state.entries, String(y)) });
   const max = Math.max(1, ...years.map((y) => Math.max(y.grow, y.waste)));
   const bars = years.map((y) => `<div class="col"><span class="seg-grow" style="height:${(y.grow / max) * 100}%"></span><span class="seg-waste" style="height:${(y.waste / max) * 100}%"></span></div>`).join('');
-  const yearAria = years.map((y) => `${y.y}年 GROW ${num(y.grow)}円 WASTE ${num(y.waste)}円`).join('、');
+  const yearAria = years.map((y) => L(`${y.y}年 GROW ${num(y.grow)}円 WASTE ${num(y.waste)}円`, `${y.y}: GROW ¥${num(y.grow)}, WASTE ¥${num(y.waste)}`)).join(L('、', '; '));
 
   return `
     <div class="topbar"></div>
-    <h1 class="large-title">Insights</h1>
+    <h1 class="large-title">${L('分析', 'Insights')}</h1>
     <section class="group pad">
       <div class="month-nav">
-        <button class="icon-btn" data-action="month" data-step="-1" aria-label="前の月">${ICON.left}</button>
+        <button class="icon-btn" data-action="month" data-step="-1" aria-label="${L('前の月', 'Previous month')}">${ICON.left}</button>
         <span class="label">${monthLabel(m)}</span>
-        <button class="icon-btn" data-action="month" data-step="1" aria-label="次の月" ${m >= monthOf(new Date()) ? 'disabled' : ''}>${ICON.right}</button>
+        <button class="icon-btn" data-action="month" data-step="1" aria-label="${L('次の月', 'Next month')}" ${m >= monthOf(new Date()) ? 'disabled' : ''}>${ICON.right}</button>
       </div>
       <div class="hero-amount" style="font-size:36px;margin:8px 0 0">${yen(t.total)}</div>
       <div class="stack-bar" role="img" aria-label="NEED ${pct(t.need)}%、GROW ${pct(t.grow)}%、WASTE ${pct(t.waste)}%">
@@ -508,27 +515,27 @@ function viewReport() {
       </div>
     </section>
 
-    <div class="section-head"><span>${m === monthOf(new Date()) ? '今月のペース' : `${Number(m.slice(5))}月のペース`}</span><span>固定費は月初に計上</span></div>
+    <div class="section-head"><span>${m === monthOf(new Date()) ? L('今月のペース', 'This month’s pace') : L(`${monthShort(m)}のペース`, `${monthShort(m)} pace`)}</span><span>${L('固定費は月初に計上', 'Fixed costs counted on day 1')}</span></div>
     <section class="group pad">${paceChart(pace, m)}</section>
 
-    <div class="section-head"><span>月ごとの推移</span><span>タップで月を切り替え</span></div>
+    <div class="section-head"><span>${L('月ごとの推移', 'By month')}</span><span>${L('タップで月を切り替え', 'Tap to switch months')}</span></div>
     <section class="group pad">${trendChart(trend, m)}</section>
 
-    <div class="section-head"><span>カテゴリの内訳</span></div>
-    <section class="group">${catRows || '<div class="empty">この月の記録はありません。</div>'}</section>
+    <div class="section-head"><span>${L('カテゴリの内訳', 'By category')}</span></div>
+    <section class="group">${catRows || `<div class="empty">${L('この月の記録はありません。', 'No records this month.')}</div>`}</section>
 
-    ${reportCat ? `<div class="section-head"><span>カテゴリの推移</span><span>直近12か月</span></div>
+    ${reportCat ? `<div class="section-head"><span>${L('カテゴリの推移', 'Category over time')}</span><span>${L('直近12か月', 'Past 12 months')}</span></div>
     <div class="chips" style="padding-top:0;padding-bottom:8px">${chips}</div>
     <section class="group pad">${categoryTrendChart(categorySeries(state.entries, reportCat.id, m, 12), reportCat)}</section>` : ''}
 
-    <div class="section-head"><span>GROW と WASTE（年ごと）</span></div>
+    <div class="section-head"><span>${L('GROW と WASTE（年ごと）', 'GROW and WASTE by year')}</span></div>
     <section class="group pad">
       <div class="years" role="img" aria-label="${esc(yearAria)}">${bars}</div>
       <div class="year-labels">${years.map((y) => `<span>${y.y}</span>`).join('')}</div>
     </section>
     <section class="group" style="margin-top:12px">
       <button class="row plain" data-action="year-review" data-year="${thisYear}">
-        <span class="main"><span class="title">${thisYear}年の足あと</span><span class="sub">1年のまとめ</span></span>
+        <span class="main"><span class="title">${L(`${thisYear}年の足あと`, `Your ${thisYear}`)}</span><span class="sub">${L('1年のまとめ', 'The year in review')}</span></span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>`;
@@ -547,53 +554,53 @@ function viewBudgetStandard() {
   const live = state.categories.filter((c) => !c.archived);
   const ofKind = (k) => live.filter((c) => c.kind === k);
   const chev = `<span class="chev" aria-hidden="true">${ICON.right}</span>`;
-  const nameBtn = (c, extra = '') => `<button class="cat-name" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(c.name)}を編集">${ico(c.id)}<span class="title">${esc(c.name)}</span>${extra}</button>`;
-  const input = (c) => `<span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(c.name)}の毎月の予算">`;
+  const nameBtn = (c, extra = '') => `<button class="cat-name" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(L(`${cname(c)}を編集`, `Edit ${cname(c)}`))}">${ico(c.id)}<span class="title">${esc(cname(c))}</span>${extra}</button>`;
+  const input = (c) => `<span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(L(`${cname(c)}の毎月の予算`, `Monthly budget for ${cname(c)}`))}">`;
   // With one overall amount, everyday categories are only names to tap (to rename or change the icon).
   const everyday = ofKind('variable').map((c) => by === 'total'
-    ? `<button class="row plain" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(c.name)}を編集">${ico(c.id)}<span class="main"><span class="title">${esc(c.name)}</span></span>${chev}</button>`
+    ? `<button class="row plain" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(L(`${cname(c)}を編集`, `Edit ${cname(c)}`))}">${ico(c.id)}<span class="main"><span class="title">${esc(cname(c))}</span></span>${chev}</button>`
     : `<div class="row plain">${nameBtn(c)}${input(c)}</div>`).join('');
   const sinking = ofKind('sinking').map((c) => `<div class="row plain">${nameBtn(c)}${input(c)}</div>`).join('');
-  const fixed = ofKind('fixed').map((c) => `<div class="row plain">${nameBtn(c)}<span class="fixed-amount">${plannedFor(c.id) ? yen(plannedFor(c.id)) : '<span class="faint">なし</span>'}</span></div>`).join('');
-  const hidden = state.categories.filter((c) => c.archived).map((c) => `<div class="row plain">${nameBtn(c, '<span class="sub">タップして戻す</span>')}</div>`).join('');
+  const fixed = ofKind('fixed').map((c) => `<div class="row plain">${nameBtn(c)}<span class="fixed-amount">${plannedFor(c.id) ? yen(plannedFor(c.id)) : `<span class="faint">${L('なし', 'None')}</span>`}</span></div>`).join('');
+  const hidden = state.categories.filter((c) => c.archived).map((c) => `<div class="row plain">${nameBtn(c, `<span class="sub">${L('タップして戻す', 'Tap to restore')}</span>`)}</div>`).join('');
   return `
-    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}Settings</button></div>
-    <h1 class="large-title">カテゴリと予算</h1>
+    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}${L('設定', 'Settings')}</button></div>
+    <h1 class="large-title">${L('カテゴリと予算', 'Categories & budget')}</h1>
     <section class="group pad" id="budget-summary">${budgetSummary(null)}</section>
 
-    <div class="section-head"><span>ふだんの出費</span></div>
-    <div class="seg" role="group" aria-label="ふだんの出費の決め方" style="margin-bottom:10px;grid-template-columns:repeat(2,minmax(0,1fr))">
-      <button data-action="budget-by" data-by="total" aria-pressed="${by === 'total'}">まとめて決める</button>
-      <button data-action="budget-by" data-by="category" aria-pressed="${by === 'category'}">カテゴリごとに決める</button>
+    <div class="section-head"><span>${L('ふだんの出費', 'Everyday spending')}</span></div>
+    <div class="seg" role="group" aria-label="${L('ふだんの出費の決め方', 'How to budget everyday spending')}" style="margin-bottom:10px;grid-template-columns:repeat(2,minmax(0,1fr))">
+      <button data-action="budget-by" data-by="total" aria-pressed="${by === 'total'}">${L('まとめて決める', 'One amount')}</button>
+      <button data-action="budget-by" data-by="category" aria-pressed="${by === 'category'}">${L('カテゴリごとに決める', 'By category')}</button>
     </div>
     ${by === 'total' ? `<section class="group">
       <div class="row plain">
-        <span class="main"><span class="title">1か月に使うお金</span></span>
-        <span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-simple" inputmode="numeric" data-budget="__simple" value="${state.budget.simple ? num(state.budget.simple) : ''}" placeholder="0" aria-label="ふだんの出費に1か月に使うお金">
+        <span class="main"><span class="title">${L('1か月に使うお金', 'To spend each month')}</span></span>
+        <span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-simple" inputmode="numeric" data-budget="__simple" value="${state.budget.simple ? num(state.budget.simple) : ''}" placeholder="0" aria-label="${L('ふだんの出費に1か月に使うお金', 'Monthly amount for everyday spending')}">
       </div>
     </section>
-    <p class="note">食費や日用品などを分けずに、1つの金額で決めます。この金額から「今日使える」を計算します。</p>
+    <p class="note">${L('食費や日用品などを分けずに、1つの金額で決めます。この金額から「今日使える」を計算します。', 'One amount for food, daily needs and the rest. “Left for today” is worked out from it.')}</p>
     <section class="group">${everyday}</section>`
     : `<section class="group">${everyday}</section>
-    <p class="note">カテゴリごとの金額の合計から「今日使える」を計算します。</p>`}
+    <p class="note">${L('カテゴリごとの金額の合計から「今日使える」を計算します。', '“Left for today” is worked out from the total of these amounts.')}</p>`}
 
-    ${sinking ? `<div class="section-head"><span>ためて使う</span></div>
+    ${sinking ? `<div class="section-head"><span>${CAT_KIND_LABEL.sinking}</span></div>
     <section class="group">${sinking}</section>
-    <p class="note">旅行や服など、ときどきの大きな出費のために毎月ためておく分です。使わなかった分は翌月に残ります。「今日使える」には入りません。</p>` : ''}
+    <p class="note">${L('旅行や服など、ときどきの大きな出費のために毎月ためておく分です。使わなかった分は翌月に残ります。「今日使える」には入りません。', 'Set aside each month for bigger, occasional costs like travel or clothes. What you don’t use carries over. Not part of “Left for today”.')}</p>` : ''}
 
-    <div class="section-head"><span>決まった支払い</span></div>
+    <div class="section-head"><span>${CAT_KIND_LABEL.fixed}</span></div>
     <section class="group">
       ${fixed}
-      <button class="row plain" data-action="tab" data-tab="recurring"><span class="main"><span class="title link">Recurring で登録・変更する</span></span>${chev}</button>
+      <button class="row plain" data-action="tab" data-tab="recurring"><span class="main"><span class="title link">${L('定期で登録・変更する', 'Add or change in Recurring')}</span></span>${chev}</button>
     </section>
-    <p class="note">家賃やサブスクなど。金額は Recurring に登録した支払いから自動で入ります。</p>
+    <p class="note">${L('家賃やサブスクなど。金額は「定期」に登録した支払いから自動で入ります。', 'Rent, subscriptions and so on. Amounts come from the payments in Recurring.')}</p>
 
     <section class="group" style="margin-top:20px">
-      <button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">＋ カテゴリを追加</span></span></button>
-      ${by === 'category' || sinking ? `<button class="row plain" data-action="budget-mode" data-mode="month"><span class="main"><span class="title">この月だけ金額を変える</span></span>${chev}</button>` : ''}
+      <button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">${L('＋ カテゴリを追加', '＋ Add a category')}</span></span></button>
+      ${by === 'category' || sinking ? `<button class="row plain" data-action="budget-mode" data-mode="month"><span class="main"><span class="title">${L('この月だけ金額を変える', 'Change one month only')}</span></span>${chev}</button>` : ''}
     </section>
-    <p class="note">カテゴリ名を押すと、名前やアイコンの変更、削除ができます。</p>
-    ${hidden ? `<div class="section-head"><span>削除したカテゴリ</span></div><section class="group">${hidden}</section>` : ''}`;
+    <p class="note">${L('カテゴリ名を押すと、名前やアイコンの変更、削除ができます。', 'Tap a category to rename it, change its icon, or delete it.')}</p>
+    ${hidden ? `<div class="section-head"><span>${L('削除したカテゴリ', 'Deleted categories')}</span></div><section class="group">${hidden}</section>` : ''}`;
 }
 
 function viewBudgetMonth(month) {
@@ -604,96 +611,109 @@ function viewBudgetMonth(month) {
   const rows = cats.map((c) => {
     const has = c.id in o;
     return `<div class="row plain${has ? ' is-over' : ''}">
-      <span class="cat-name static">${ico(c.id)}<span class="title">${esc(c.name)}</span>${c.kind === 'sinking' ? `<span class="pill soft">${CAT_KIND_LABEL.sinking}</span>` : ''}<span class="pill override">変更</span></span>
-      <span style="color:var(--ink-soft)">¥</span><input class="budget-input" inputmode="numeric" data-budget="${esc(c.id)}" data-month="${month}" value="${has ? num(o[c.id]) : ''}" placeholder="${num(state.budget.standard[c.id] ?? 0)}" aria-label="${esc(c.name)}の${monthLabel(month)}の予算">
+      <span class="cat-name static">${ico(c.id)}<span class="title">${esc(cname(c))}</span>${c.kind === 'sinking' ? `<span class="pill soft">${CAT_KIND_LABEL.sinking}</span>` : ''}<span class="pill override">${L('変更', 'Changed')}</span></span>
+      <span style="color:var(--ink-soft)">¥</span><input class="budget-input" inputmode="numeric" data-budget="${esc(c.id)}" data-month="${month}" value="${has ? num(o[c.id]) : ''}" placeholder="${num(state.budget.standard[c.id] ?? 0)}" aria-label="${esc(L(`${cname(c)}の${monthLabel(month)}の予算`, `${cname(c)} budget for ${monthLabel(month)}`))}">
     </div>`;
   }).join('');
   return `
-    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="budget-mode" data-mode="standard">${ICON.left}カテゴリと予算</button></div>
-    <h1 class="large-title">この月だけ変える</h1>
+    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="budget-mode" data-mode="standard">${ICON.left}${L('カテゴリと予算', 'Categories & budget')}</button></div>
+    <h1 class="large-title">${L('この月だけ変える', 'One month only')}</h1>
     <section class="group pad" style="margin-bottom:12px"><div class="month-nav">
-      <button class="icon-btn" data-action="budget-month" data-step="-1" aria-label="前の月">${ICON.left}</button>
+      <button class="icon-btn" data-action="budget-month" data-step="-1" aria-label="${L('前の月', 'Previous month')}">${ICON.left}</button>
       <span class="label">${monthLabel(month)}</span>
-      <button class="icon-btn" data-action="budget-month" data-step="1" aria-label="次の月">${ICON.right}</button>
+      <button class="icon-btn" data-action="budget-month" data-step="1" aria-label="${L('次の月', 'Next month')}">${ICON.right}</button>
     </div></section>
     <section class="group pad" id="budget-summary">${budgetSummary(month)}</section>
-    <div class="section-head"><span>${monthLabel(month)}の金額</span></div>
+    <div class="section-head"><span>${L(`${monthLabel(month)}の金額`, `Amounts for ${monthLabel(month)}`)}</span></div>
     <section class="group">${rows}</section>
-    <p class="note">空欄はいつもの金額のままです（薄い数字）。この月だけ変えたいところに金額を入れてください。</p>
-    <section class="group" id="budget-reset" style="margin-top:12px" ${Object.keys(o).length ? '' : 'hidden'}><button class="row plain" data-action="budget-reset-month"><span class="main"><span class="title tag-waste">この月をいつもの金額に戻す</span></span></button></section>`;
+    <p class="note">${L('空欄はいつもの金額のままです（薄い数字）。この月だけ変えたいところに金額を入れてください。', 'Empty fields keep the usual amount (in grey). Enter an amount only where this month is different.')}</p>
+    <section class="group" id="budget-reset" style="margin-top:12px" ${Object.keys(o).length ? '' : 'hidden'}><button class="row plain" data-action="budget-reset-month"><span class="main"><span class="title tag-waste">${L('この月をいつもの金額に戻す', 'Reset this month to usual')}</span></span></button></section>`;
 }
 
 function viewSettings() {
   if (state.settingsView === 'budget') return viewBudget();
   if (state.settingsView === 'help') return viewHelp();
-  const themes = [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']];
-  const lastBackup = state.settings.lastBackup ? dateLabel(state.settings.lastBackup.slice(0, 10)) : 'まだありません';
+  const themes = [['auto', L('自動', 'Auto')], ['light', L('ライト', 'Light')], ['dark', L('ダーク', 'Dark')]];
+  const langs = [['auto', L('自動', 'Auto')], ['ja', '日本語'], ['en', 'English']];
+  const lastBackup = state.settings.lastBackup ? dateLabel(state.settings.lastBackup.slice(0, 10)) : L('まだありません', 'never');
   return `
     <div class="topbar"></div>
-    <h1 class="large-title">Settings</h1>
-    <div class="section-head"><span>予算</span></div>
+    <h1 class="large-title">${L('設定', 'Settings')}</h1>
+    <div class="section-head"><span>${L('予算', 'Budget')}</span></div>
     <section class="group">
       <button class="row plain" data-action="settings-view" data-view="budget">
-        <span class="main"><span class="title">カテゴリと予算</span><span class="sub">カテゴリの名前・アイコン、毎月の予算</span></span>
-        <span class="amount" style="font-weight:400;color:var(--ink-soft)">${budgetTotals().total ? yen(budgetTotals().total) : '未設定'}</span>
+        <span class="main"><span class="title">${L('カテゴリと予算', 'Categories & budget')}</span><span class="sub">${L('カテゴリの名前・アイコン、毎月の予算', 'Names, icons and monthly budget')}</span></span>
+        <span class="amount" style="font-weight:400;color:var(--ink-soft)">${budgetTotals().total ? yen(budgetTotals().total) : L('未設定', 'Not set')}</span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>
 
     <section class="group" style="margin-top:12px">
       <button class="row plain" data-action="settings-view" data-view="help">
-        <span class="main"><span class="title">使い方</span><span class="sub">記録・タグ・Home の数字・定期の支払い</span></span>
+        <span class="main"><span class="title">${L('使い方', 'How it works')}</span><span class="sub">${L('記録・タグ・ホームの数字・定期の支払い', 'Records, tags, Home, recurring payments')}</span></span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>
 
-    <div class="section-head"><span>データ</span><span class="${needsBackup() ? 'tag-waste' : ''}">${needsBackup() ? '● ' : ''}最後のバックアップ：${lastBackup}</span></div>
+    <div class="section-head"><span>${L('データ', 'Data')}</span><span class="${needsBackup() ? 'tag-waste' : ''}">${needsBackup() ? '● ' : ''}${L(`最後のバックアップ：${lastBackup}`, `Last backup: ${lastBackup}`)}</span></div>
     <section class="group">
-      <button class="row plain" data-action="pick" data-input="file-eb"><span class="main"><span class="title">ExpenseBook から読み込む（CSV）</span></span></button>
-      <button class="row plain" data-action="backup"><span class="main"><span class="title">バックアップを書き出す</span></span></button>
-      <button class="row plain" data-action="pick" data-input="file-restore"><span class="main"><span class="title">バックアップから戻す</span></span></button>
-      <button class="row plain" data-action="wipe"><span class="main"><span class="title tag-waste">すべてのデータを削除</span></span></button>
+      <button class="row plain" data-action="pick" data-input="file-eb"><span class="main"><span class="title">${L('ExpenseBook から読み込む（CSV）', 'Import from ExpenseBook (CSV)')}</span></span></button>
+      <button class="row plain" data-action="backup"><span class="main"><span class="title">${L('バックアップを書き出す', 'Export a backup')}</span></span></button>
+      <button class="row plain" data-action="pick" data-input="file-restore"><span class="main"><span class="title">${L('バックアップから戻す', 'Restore from a backup')}</span></span></button>
+      <button class="row plain" data-action="wipe"><span class="main"><span class="title tag-waste">${L('すべてのデータを削除', 'Delete all data')}</span></span></button>
     </section>
-    <p class="note">データはこの端末の中だけにあります。ときどきバックアップを書き出して、「ファイル」や AirDrop で端末の外にも残してください。</p>
+    <p class="note">${L('データはこの端末の中だけにあります。ときどきバックアップを書き出して、「ファイル」や AirDrop で端末の外にも残してください。', 'Your data lives only on this device. Export a backup now and then, and keep it in Files or send it with AirDrop.')}</p>
 
-    <div class="section-head"><span>記録</span></div>
+    <div class="section-head"><span>${L('記録', 'Recording')}</span></div>
     <section class="group">
       <button class="row plain" role="switch" aria-checked="${startOnRecord()}" data-action="start-on-record">
-        <span class="main"><span class="title">開いたら記録画面から始める</span></span>
+        <span class="main"><span class="title">${L('開いたら記録画面から始める', 'Open on the record screen')}</span></span>
         <span class="switch" aria-hidden="true"></span>
       </button>
     </section>
 
-    <div class="section-head"><span>表示</span></div>
+    <div class="section-head"><span>${L('表示', 'Display')}</span></div>
     <section class="group pad">
-      <div class="seg" role="group" aria-label="テーマ">${themes.map(([v, l]) => `<button data-action="theme" data-theme-value="${v}" aria-pressed="${state.settings.theme === v}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="${L('テーマ', 'Theme')}">${themes.map(([v, l]) => `<button data-action="theme" data-theme-value="${v}" aria-pressed="${state.settings.theme === v}">${l}</button>`).join('')}</div>
+    <div class="section-head"><span>${L('言語', 'Language')}</span></div>
+    <div class="seg" role="group" aria-label="${L('言語', 'Language')}">${langs.map(([v, l]) => `<button data-action="lang" data-lang="${v}" aria-pressed="${(state.settings.lang ?? 'auto') === v}">${l}</button>`).join('')}</div>
     </section>
-    <p class="note">Money Atlas ${VERSION} · ${state.entries.length.toLocaleString('ja-JP')} 件の記録</p>`;
+    <p class="note">Money Atlas ${VERSION} · ${L(`${state.entries.length.toLocaleString('ja-JP')} 件の記録`, count(state.entries.length, '', 'record'))}</p>`;
 }
 
 /** A short guide: what each part is for, in the order people meet them. */
 function viewHelp() {
   const part = (title, body) => `<div class="section-head"><span>${title}</span></div><section class="group pad help">${body}</section>`;
   return `
-    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}Settings</button></div>
-    <h1 class="large-title">使い方</h1>
-    <p class="help-lead">Money Atlas は、使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すためのアプリです。</p>
-    ${part('記録する', `<p>下の ＋ を押して、金額とカテゴリを選んで保存します。キーパッドは電卓にもなります（＋ − × ÷）。</p>
+    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}${L('設定', 'Settings')}</button></div>
+    <h1 class="large-title">${L('使い方', 'How it works')}</h1>
+    <p class="help-lead">${L('Money Atlas は、使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すためのアプリです。', 'Money Atlas helps you record what you spend, cut waste, and put more of your money into growing yourself.')}</p>
+    ${part(L('記録する', 'Recording'), L(`<p>下の ＋ を押して、金額とカテゴリを選んで保存します。キーパッドは電卓にもなります（＋ − × ÷）。</p>
       <p>よく使う組み合わせ（ランチ ¥580 など）は、金額を打つと候補に出るので、ワンタップで記録できます。いらない候補は、左の鉛筆を押すか候補を長押しして、× で外せます（記録は消えません）。</p>
-      <p>入力画面は、下にスワイプすると閉じます。記録は一覧で押すと直せます。</p>`)}
-    ${part('タグ', `<p><b class="tag-need">NEED</b>　暮らしに必要なもの。</p>
+      <p>入力画面は、下にスワイプすると閉じます。記録は一覧で押すと直せます。</p>`, `<p>Tap ＋ below, enter the amount, pick a category and save. The keypad works as a calculator too (＋ − × ÷).</p>
+      <p>Things you often buy (lunch ¥580, say) show up as suggestions once you type an amount, so one tap records them. To remove a suggestion, tap the pencil on the left or press and hold it, then tap × (your records stay).</p>
+      <p>Swipe the record screen down to close it. Tap a record in the list to change it.</p>`))}
+    ${part(L('タグ', 'Tags'), L(`<p><b class="tag-need">NEED</b>　暮らしに必要なもの。</p>
       <p><b class="tag-grow">GROW</b>　自分を育てるもの（本、講座、学びの道具など）。自己投資です。</p>
       <p><b class="tag-waste">WASTE</b>　あとから見てムダだったもの。正直に付けるほど、次に減らせます。</p>
-      <p>カテゴリごとに、最初に選ばれるタグを決めておけます（カテゴリと予算 → カテゴリ名を押す）。</p>`)}
-    ${part('Home の数字', `<p><b>自己投資</b>　直近1年に自分で選んで使ったお金のうち、GROW の割合です。家賃などの固定費は含めません。大きな買い物1回で揺れないよう、1年で見ます。</p>
-      <p><b>今日使える</b>　今月の予算の残りを、月末までの日数で割った金額から、今日使った分を引いたものです。予算は Settings の「カテゴリと予算」で決めます（まとめて1つの金額でも、カテゴリごとでも）。</p>`)}
-    ${part('定期の支払い', `<p>家賃、光熱費、サブスクなどを Recurring に登録すると、支払日に自動で記録されます。</p>
-      <p>サブスクは更新の数日前に Home でお知らせします。続けるか見直すきっかけにしてください。</p>
-      <p>先取り貯蓄は、支出には数えずに、毎月いくら未来に回しているかだけを表示します。</p>`)}
-    ${part('Insights', `<p>月ごとの使い方、今月のペース、カテゴリの内訳、GROW と WASTE の年ごとの移り変わりを見られます。</p>`)}
-    ${part('データ', `<p>データはこの端末の中だけにあり、どこにも送りません。そのぶん、端末をなくすと消えてしまいます。</p>
-      <p>Settings の「バックアップを書き出す」で、ときどき「ファイル」や AirDrop に残してください。30日以上バックアップがないと、Settings に点が付きます。</p>
-      <p>iPhone では、Safari の共有ボタンから「ホーム画面に追加」して使うと、データが消えにくくなります。</p>`)}`;
+      <p>カテゴリごとに、最初に選ばれるタグを決めておけます（カテゴリと予算 → カテゴリ名を押す）。</p>`, `<p><b class="tag-need">NEED</b>　Things you need to live.</p>
+      <p><b class="tag-grow">GROW</b>　Things that help you grow (books, courses, tools for learning). An investment in yourself.</p>
+      <p><b class="tag-waste">WASTE</b>　Things that, looking back, were a waste. The more honest you are, the easier it is to cut next time.</p>
+      <p>Each category can start on a tag of your choice (Categories & budget → tap the category).</p>`))}
+    ${part(L('ホームの数字', 'The numbers on Home'), L(`<p><b>自己投資</b>　直近1年に自分で選んで使ったお金のうち、GROW の割合です。家賃などの固定費は含めません。大きな買い物1回で揺れないよう、1年で見ます。</p>
+      <p><b>今日使える</b>　今月の予算の残りを、月末までの日数で割った金額から、今日使った分を引いたものです。予算は設定の「カテゴリと予算」で決めます（まとめて1つの金額でも、カテゴリごとでも）。</p>`, `<p><b>Invested in yourself</b>　Of the money you chose to spend over the past year, the share tagged GROW. Fixed costs like rent are left out. It looks at a whole year so one big purchase doesn’t swing it.</p>
+      <p><b>Left for today</b>　What’s left of this month’s budget, divided by the days left in the month, minus what you’ve spent today. Set the budget in Settings → Categories & budget (as one amount or by category).</p>`))}
+    ${part(L('定期の支払い', 'Recurring payments'), L(`<p>家賃、光熱費、サブスクなどを「定期」に登録すると、支払日に自動で記録されます。</p>
+      <p>サブスクは更新の数日前にホームでお知らせします。続けるか見直すきっかけにしてください。</p>
+      <p>先取り貯蓄は、支出には数えずに、毎月いくら未来に回しているかだけを表示します。</p>`, `<p>Add rent, utilities, subscriptions and so on in Recurring, and they’re recorded automatically on the day they’re paid.</p>
+      <p>A few days before a subscription renews, Home lets you know — a good moment to ask whether to keep it.</p>
+      <p>Savings aren’t counted as spending; they only show how much you put toward the future each month.</p>`))}
+    ${part(L('分析', 'Insights'), L('<p>月ごとの使い方、今月のペース、カテゴリの内訳、GROW と WASTE の年ごとの移り変わりを見られます。</p>', '<p>See how you spend each month, this month’s pace, the split by category, and how GROW and WASTE change year by year.</p>'))}
+    ${part(L('データ', 'Data'), L(`<p>データはこの端末の中だけにあり、どこにも送りません。そのぶん、端末をなくすと消えてしまいます。</p>
+      <p>設定の「バックアップを書き出す」で、ときどき「ファイル」や AirDrop に残してください。30日以上バックアップがないと、設定に点が付きます。</p>
+      <p>iPhone では、Safari の共有ボタンから「ホーム画面に追加」して使うと、データが消えにくくなります。</p>`, `<p>Your data stays on this device and is never sent anywhere. That also means it’s gone if you lose the device.</p>
+      <p>Now and then, use Settings → Export a backup and keep the file in Files or send it with AirDrop. After 30 days without a backup, a dot appears on Settings.</p>
+      <p>On iPhone, add the app to your Home Screen from Safari’s Share button; your data is less likely to be cleared.</p>`))}`;
 }
 
 function viewRecurring() {
@@ -708,64 +728,78 @@ function viewRecurring() {
   const ideas = suggest(state.entries, state.recurring, t).filter((s) => !dismissed.has(s.name.trim().toLowerCase())).slice(0, 3);
   const ideaRows = ideas.map((s, i) => `
     <div class="row plain">
-      <span class="main"><span class="title">${esc(s.name)} ${yen(s.amount)}</span><span class="sub">${s.months}か月続いています</span></span>
-      <button class="btn tinted" style="min-height:30px;padding:0 12px;font-size:13px" data-action="r-suggest" data-i="${i}">登録</button>
-      <button class="link-btn" style="color:var(--ink-soft);min-height:30px" data-action="r-dismiss" data-name="${esc(s.name)}">無視</button>
+      <span class="main"><span class="title">${esc(s.name)} ${yen(s.amount)}</span><span class="sub">${L(`${s.months}か月続いています`, `${s.months} months in a row`)}</span></span>
+      <button class="btn tinted" style="min-height:30px;padding:0 12px;font-size:13px" data-action="r-suggest" data-i="${i}">${L('登録', 'Add')}</button>
+      <button class="link-btn" style="color:var(--ink-soft);min-height:30px" data-action="r-dismiss" data-name="${esc(s.name)}">${L('無視', 'Ignore')}</button>
     </div>`).join('');
   recurringIdeas = ideas;
 
   const section = (kind) => {
     const items = state.recurring.filter((r) => r.kind === kind).sort((a, b) => (a.active === b.active ? a.nextDate.localeCompare(b.nextDate) : a.active ? -1 : 1));
     // Each kind ends with its own add row, so a new item lands where it will be listed.
-    const add = `<button class="row plain add-row" data-action="r-new" data-kind="${kind}"><span class="main"><span class="title">＋ ${KIND_LABEL[kind]}を追加</span></span></button>`;
+    const add = `<button class="row plain add-row" data-action="r-new" data-kind="${kind}"><span class="main"><span class="title">${KIND_ADD[kind]}</span></span></button>`;
     return `<div class="section-head"><span>${KIND_LABEL[kind]}</span></div><section class="group">${items.map((r) => {
       const days = daysUntil(r.nextDate, t);
       const soon = r.active && r.remindDaysBefore != null && days <= r.remindDaysBefore;
-      const when = !r.active ? '休止中' : soon ? `<span class="tag-waste">${days === 0 ? '今日' : `あと${days}日で`}更新</span>` : `次回 ${dateLabel(r.nextDate)}`;
+      const when = !r.active ? L('休止中', 'Paused') : soon
+      ? `<span class="tag-waste">${days === 0 ? L('今日更新', 'Renews today') : L(`あと${days}日で更新`, `Renews in ${days} ${days === 1 ? 'day' : 'days'}`)}</span>`
+      : L(`次回 ${dateLabel(r.nextDate)}`, `Next ${dateLabel(r.nextDate)}`);
       // Same icon tile as the records: GROW and WASTE coloured, NEED plain.
       const tag = kind !== 'savings' && (r.tag === 'grow' || r.tag === 'waste') ? r.tag : '';
       const icon = kind === 'savings' ? 'piggy' : catIcon(r.categoryId);
       const open = `<span class="tile-icon${tag ? ' ' + tag : ''}" ${tag ? `role="img" aria-label="${TAG_LABEL[tag]}"` : 'aria-hidden="true"'}>${iconSvg(icon, 18)}</span>
-        <span class="main stack"><span class="title">${esc(r.name)}</span><span class="sub">${when} · ${r.cycle === 'yearly' ? '毎年' : '毎月'}</span></span>
+        <span class="main stack"><span class="title">${esc(r.name)}</span><span class="sub">${when} · ${r.cycle === 'yearly' ? L('毎年', 'Yearly') : L('毎月', 'Monthly')}</span></span>
         <span class="amount">${yen(r.amount)}</span>`;
       // Subscriptions come and go with use, so they get a switch on the row itself.
       if (kind !== 'subscription') return `<button class="row entry-row" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>`;
       return `<div class="row entry-row sw-row${r.active ? '' : ' paused'}">
         <button class="sw-open" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>
-        <button class="sw-btn" role="switch" aria-checked="${r.active}" aria-label="${esc(r.name)}を${r.active ? '休止する' : '再開する'}" data-action="r-switch" data-id="${esc(r.id)}"><span class="switch"></span></button>
+        <button class="sw-btn" role="switch" aria-checked="${r.active}" aria-label="${esc(r.active ? L(`${r.name}を休止する`, `Pause ${r.name}`) : L(`${r.name}を再開する`, `Resume ${r.name}`))}" data-action="r-switch" data-id="${esc(r.id)}"><span class="switch"></span></button>
       </div>`;
     }).join('')}${add}</section>`;
   };
 
   return `
     <div class="topbar"></div>
-    <h1 class="large-title">Recurring</h1>
+    <h1 class="large-title">${L('定期', 'Recurring')}</h1>
     <section class="group pad">
-      <div class="hero-label">毎月の固定費とサブスク</div>
+      <div class="hero-label">${L('毎月の固定費とサブスク', 'Bills and subscriptions per month')}</div>
       <div class="hero-amount" style="font-size:36px"><span class="yen">¥</span>${num(fixed + subs)}</div>
       <div class="legend">
-        <span>固定費<b>${yen(fixed)}</b></span><span>サブスク<b>${yen(subs)}</b></span><span>先取り貯蓄<b>${yen(savings)}</b></span>
+        <span>${KIND_LABEL.fixed}<b>${yen(fixed)}</b></span><span>${KIND_LABEL.subscription}<b>${yen(subs)}</b></span><span>${KIND_LABEL.savings}<b>${yen(savings)}</b></span>
       </div>
-      ${subsYear ? `<p class="note" style="padding:12px 0 0">サブスク費を一年に換算すると <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
-      ${paused ? `<p class="note" style="padding:6px 0 0">休止中のサブスクで <b class="tag-grow">年換算 ${yen(paused)}</b> 浮いています</p>` : ''}
+      ${subsYear ? `<p class="note" style="padding:12px 0 0">${L('サブスク費を一年に換算すると', 'Subscriptions over a year:')} <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
+      ${paused ? `<p class="note" style="padding:6px 0 0">${L(`休止中のサブスクで <b class="tag-grow">年換算 ${yen(paused)}</b> 浮いています`, `Paused subscriptions save you <b class="tag-grow">${yen(paused)} a year</b>`)}</p>` : ''}
     </section>
     ${(() => {
       const subsList = active.filter((r) => r.kind === 'subscription').map((r) => ({ r, year: monthly(r) * 12 })).sort((a, b) => b.year - a.year);
       if (subsList.length < 2) return '';
       const max = subsList[0].year;
-      return `<div class="section-head"><span>サブスクの年額（大きい順）</span></div><section class="group">${subsList.map(({ r, year }) => `
+      return `<div class="section-head"><span>${L('サブスクの年額（大きい順）', 'Subscriptions per year, largest first')}</span></div><section class="group">${subsList.map(({ r, year }) => `
         <button class="row plain share-row" data-action="r-edit" data-id="${esc(r.id)}">
-          <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">月 ${yen(monthly(r))}</span></span>
+          <span class="main"><span class="title">${esc(r.name)}</span><span class="sub">${L(`月 ${yen(monthly(r))}`, `${yen(monthly(r))}/mo`)}</span></span>
           <span class="amount">${yen(year)}</span>
           <span class="share-bar" aria-hidden="true"><span class="${r.tag === 'grow' ? 'grow' : r.tag === 'waste' ? 'over' : ''}" style="width:${((year / max) * 100).toFixed(1)}%"></span></span>
         </button>`).join('')}</section>`;
     })()}
-    ${ideas.length ? `<div class="section-head"><span>履歴から見つけました</span></div><section class="group">${ideaRows}</section>` : ''}
+    ${ideas.length ? `<div class="section-head"><span>${L('履歴から見つけました', 'Found in your records')}</span></div><section class="group">${ideaRows}</section>` : ''}
     ${section('fixed')}${section('subscription')}${section('savings')}
-    ${state.recurring.length ? '' : '<p class="note" style="padding:12px 4px 0">家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。</p>'}
+    ${state.recurring.length ? '' : `<p class="note" style="padding:12px 4px 0">${L('家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。', 'Add rent, insurance, subscriptions and so on, and they’re recorded automatically on the day they’re paid.')}</p>`}
 `;
 }
 let recurringIdeas = [];
+
+/** The tab bar is in index.html; its labels follow the language. */
+const TAB_LABEL = {
+  get today() { return L('ホーム', 'Home'); }, get report() { return L('分析', 'Insights'); },
+  get recurring() { return L('定期', 'Recurring'); }, get settings() { return L('設定', 'Settings'); },
+};
+function applyLang() {
+  setLang(resolveLang(state.settings.lang));
+  for (const b of document.querySelectorAll('.tabbar [data-tab]')) { const l = b.querySelector('.tab-label'); if (l) l.textContent = TAB_LABEL[b.dataset.tab]; }
+  document.querySelector('.tabbar')?.setAttribute('aria-label', L('メイン', 'Main'));
+  document.querySelector('.tabbar .add')?.setAttribute('aria-label', L('支出を記録する', 'Record spending'));
+}
 
 function render() {
   const main = $('#main');
@@ -773,7 +807,7 @@ function render() {
   for (const b of document.querySelectorAll('.tabbar button')) b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false');
   const settingsTab = document.querySelector('.tabbar [data-tab=settings]');
   settingsTab?.classList.toggle('has-dot', needsBackup());
-  settingsTab?.setAttribute('aria-label', needsBackup() ? 'Settings（バックアップをおすすめします）' : 'Settings');
+  settingsTab?.setAttribute('aria-label', needsBackup() ? L('設定（バックアップをおすすめします）', 'Settings (a backup is recommended)') : L('設定', 'Settings'));
 }
 
 // ---------- saving guard ----------
@@ -837,7 +871,7 @@ function dismissSheet() {
   const was = openedAs;
   closeSheet();
   if (!draft) return;
-  toast('入力を閉じました', { label: '元に戻す', run: () => {
+  toast(L('入力を閉じました', 'Closed without saving'), { label: L('元に戻す', 'Undo'), run: () => {
     if (sheet || rsheet || csheet || ysheet) return; // another sheet is open now
     sheet = draft.entry ?? null; rsheet = draft.recurring ?? null;
     $('#sheet').innerHTML = sheet ? sheetMarkup() : recurringMarkup();
@@ -885,10 +919,10 @@ function amountMarkup() {
 function sheetHint() {
   const amount = toYen(sheet.amount);
   const cat = catById(sheet.categoryId);
-  if (sheet.date !== today() || cat?.kind !== 'variable') return cat?.kind === 'sinking' ? 'ためた分から使います' : '';
+  if (sheet.date !== today() || cat?.kind !== 'variable') return cat?.kind === 'sinking' ? L('ためた分から使います', 'Comes out of what you’ve saved up') : '';
   const others = sheet.entry ? state.entries.filter((e) => e.id !== sheet.entry.id) : state.entries;
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: [...others, { date: sheet.date, categoryId: cat.id, amount }], today: today() });
-  return s.budget > 0 ? `記録後、今日使える ${yen(s.today)}` : '';
+  return s.budget > 0 ? L(`記録後、今日使える ${yen(s.today)}`, `After this, ${yen(s.today)} left for today`) : '';
 }
 
 function sheetMarkup() {
@@ -897,27 +931,27 @@ function sheetMarkup() {
   const keys = ['1', '2', '3', '÷', 'del', '4', '5', '6', '×', 'clear', '7', '8', '9', '−', '=', '00', '0', '.', '+'];
   const keyClass = (k) => (['÷', '×', '−', '+'].includes(k) ? 'op' : k === '=' ? 'eq' : ['del', 'clear', '00', '.'].includes(k) ? 'fn' : '');
   const keyLabel = (k) => (k === 'del' ? ICON.backspace : k === 'clear' ? '<span class="k small">AC</span>' : k === '=' ? eqLabel() : `<span class="k">${k}</span><span class="l">${KEY_LETTERS[k] ?? ''}</span>`);
-  const keyAria = { del: '1文字消す', clear: 'クリア', '=': '計算する', '÷': '割る', '×': 'かける', '−': 'ひく', '+': 'たす', '.': '小数点' };
+  const keyAria = { del: L('1文字消す', 'Delete'), clear: L('クリア', 'Clear'), '=': L('計算する', 'Calculate'), '÷': L('割る', 'Divide'), '×': L('かける', 'Multiply'), '−': L('ひく', 'Subtract'), '+': L('たす', 'Add'), '.': L('小数点', 'Decimal point') };
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
-      <button class="close-btn left" data-action="close" aria-label="閉じる">${ICON.close}</button>
-      <span class="sheet-title" id="sheet-title">${sheet.entry ? '記録を編集' : '記録する'}</span>
-      <span class="right bar-actions">${sheet.entry ? `<button class="icon-btn danger" data-action="delete" aria-label="この記録を削除">${ICON.trash}</button>` : ''}<button class="text-btn strong" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>保存</button></span>
+      <button class="close-btn left" data-action="close" aria-label="${L('閉じる', 'Close')}">${ICON.close}</button>
+      <span class="sheet-title" id="sheet-title">${sheet.entry ? L('記録を編集', 'Edit record') : L('記録する', 'New record')}</span>
+      <span class="right bar-actions">${sheet.entry ? `<button class="icon-btn danger" data-action="delete" aria-label="${L('この記録を削除', 'Delete this record')}">${ICON.trash}</button>` : ''}<button class="text-btn strong" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>${L('保存', 'Save')}</button></span>
     </div>
     <div class="sheet-body">
-      ${hasQuickRow() ? `<div class="quick" role="group" aria-label="ワンタップで記録">${quickMarkup()}</div>` : ''}
+      ${hasQuickRow() ? `<div class="quick" role="group" aria-label="${L('ワンタップで記録', 'Record with one tap')}">${quickMarkup()}</div>` : ''}
       <div class="amount-display" aria-live="polite">${amountMarkup()}</div>
       <div class="amount-hint">${esc(sheetHint())}</div>
-      <div class="cat-grid" role="group" aria-label="カテゴリ">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(c.name)}</span></button>`).join('')}</div>
-      <div class="seg" role="group" aria-label="タグ" style="margin-top:10px">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
+      <div class="cat-grid" role="group" aria-label="${L('カテゴリ', 'Category')}">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(cname(c))}</span></button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="${L('タグ', 'Tag')}" style="margin-top:10px">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       ${showTagHint() ? `<p class="tag-hint tag-${sheet.tag}">${TAG_HINT[sheet.tag]}</p>` : ''}
       <section class="group" style="margin-top:10px">
-        <label class="field-row date-row"><span>日付</span><span class="date-chip">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}" aria-label="日付"></span></label>
-        <div class="field-row"><label for="f-memo">内容</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="なし" autocomplete="off" enterkeyhint="done"></div>
+        <label class="field-row date-row"><span>${L('日付', 'Date')}</span><span class="date-chip">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}" aria-label="${L('日付', 'Date')}"></span></label>
+        <div class="field-row"><label for="f-memo">${L('内容', 'Note')}</label><input id="f-memo" data-field="memo" value="${esc(sheet.memo)}" placeholder="${L('なし', 'None')}" autocomplete="off" enterkeyhint="done"></div>
       </section>
-      <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small${sheet.editSuggest ? ' editing' : ''}" data-action="memo" data-memo="${esc(m)}"${sheet.editSuggest ? ` aria-label="「${esc(m)}」を候補から外す"` : ''}>${esc(m)}${sheet.editSuggest ? `<i class="x" aria-hidden="true">${ICON.close}</i>` : ''}</button>`).join('')}</div>
-      ${canMakeRecurring() ? `<button class="btn tinted block with-icon" style="margin-top:12px" data-action="make-recurring">${iconSvg('repeat', 17)}<span>毎月にする</span></button>` : ''}
+      <div class="chips memo-chips">${memoSuggestions().map((m) => `<button class="chip small${sheet.editSuggest ? ' editing' : ''}" data-action="memo" data-memo="${esc(m)}"${sheet.editSuggest ? ` aria-label="${esc(L(`「${m}」を候補から外す`, `Remove “${m}” from suggestions`))}"` : ''}>${esc(m)}${sheet.editSuggest ? `<i class="x" aria-hidden="true">${ICON.close}</i>` : ''}</button>`).join('')}</div>
+      ${canMakeRecurring() ? `<button class="btn tinted block with-icon" style="margin-top:12px" data-action="make-recurring">${iconSvg('repeat', 17)}<span>${L('毎月にする', 'Repeat monthly')}</span></button>` : ''}
     </div>
     <div class="keypad calc">${keys.map((k) => `<button class="${keyClass(k)}" data-action="key" data-key="${k}" aria-label="${k === '=' ? eqAria() : keyAria[k] ?? k}"${k === '=' ? eqDisabled() : ''}>${keyLabel(k)}</button>`).join('')}</div>`;
 }
@@ -933,9 +967,9 @@ const hasQuickRow = () => !sheet.entry && (sheet.favs.length > 0 || sheet.pool.s
 function quickMarkup() {
   sheet.quick = quickItems();
   const x = sheet.editSuggest ? `<i class="x" aria-hidden="true">${ICON.close}</i>` : '';
-  const toggle = `<button class="quick-edit${sheet.editSuggest ? ' on' : ''}" data-action="suggest-edit" aria-label="${sheet.editSuggest ? '候補の編集を終える' : '候補を編集'}">${sheet.editSuggest ? '完了' : ICON.pencil}</button>`;
+  const toggle = `<button class="quick-edit${sheet.editSuggest ? ' on' : ''}" data-action="suggest-edit" aria-label="${sheet.editSuggest ? L('候補の編集を終える', 'Done editing suggestions') : L('候補を編集', 'Edit suggestions')}">${sheet.editSuggest ? L('完了', 'Done') : ICON.pencil}</button>`;
   return toggle + sheet.quick.map((f, i) => `
-        <button class="quick-btn${x ? ' editing' : ''}" data-action="quick" data-i="${i}"${x ? ` aria-label="「${esc(f.memo || catName(f.categoryId))} ${yen(f.amount)}」を候補から外す"` : ''}>${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b>${x}</button>`).join('');
+        <button class="quick-btn${x ? ' editing' : ''}" data-action="quick" data-i="${i}"${x ? ` aria-label="${esc(L(`「${f.memo || catName(f.categoryId)} ${yen(f.amount)}」を候補から外す`, `Remove “${f.memo || catName(f.categoryId)} ${yen(f.amount)}” from suggestions`))}"` : ''}>${iconSvg(catIcon(f.categoryId), 15)}<span>${esc(f.memo || catName(f.categoryId))}</span><b>${yen(f.amount)}</b>${x}</button>`).join('');
 }
 
 /** Take a suggestion out of the one-tap row or the 内容 chips, with 元に戻す. */
@@ -945,7 +979,7 @@ async function hideSuggestion(kind, key, label) {
   await saveSettings();
   if (kind === 'quick') { sheet.favs = sheet.favs.filter((f) => quickKey(f) !== key); sheet.pool = sheet.pool.filter((f) => quickKey(f) !== key); }
   refreshSheet();
-  toast(`「${label}」を候補から外しました`, { label: '元に戻す', run: async () => {
+  toast(L(`「${label}」を候補から外しました`, `Removed “${label}” from suggestions`), { label: L('元に戻す', 'Undo'), run: async () => {
     state.settings[list] = (state.settings[list] ?? []).filter((k) => k !== key);
     await saveSettings();
     if (sheet && kind === 'quick') {
@@ -966,8 +1000,8 @@ function canMakeRecurring() {
 }
 
 // The big key: "=" while there is a calculation to finish, otherwise "保存".
-const eqLabel = () => (isCalculation(sheet.amount) ? '<span class="k">=</span>' : '<span class="k save">保存</span>');
-const eqAria = () => (isCalculation(sheet.amount) ? '計算する' : '保存');
+const eqLabel = () => (isCalculation(sheet.amount) ? '<span class="k">=</span>' : `<span class="k save">${L('保存', 'Save')}</span>`);
+const eqAria = () => (isCalculation(sheet.amount) ? L('計算する', 'Calculate') : L('保存', 'Save'));
 const eqDisabled = () => (!isCalculation(sheet.amount) && !(toYen(sheet.amount) > 0) ? ' disabled' : '');
 function refreshEqKey() {
   const b = $('#sheet .keypad [data-key="="]');
@@ -977,18 +1011,17 @@ function refreshEqKey() {
 
 /** "今日", "昨日", or "12月3日（水）". */
 function dateChipLabel(iso) {
-  if (iso === today()) return '今日';
-  const d = new Date(iso + 'T00:00:00');
+  if (iso === today()) return L('今日', 'Today');
   const y = new Date(today() + 'T00:00:00'); y.setDate(y.getDate() - 1);
-  if (iso === isoDate(y)) return '昨日';
-  return `${d.getMonth() + 1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`;
+  if (iso === isoDate(y)) return L('昨日', 'Yesterday');
+  return dayWithWeekday(iso);
 }
 
 /** What each tag means, said under the tags while someone is new (or has just picked one). */
 const TAG_HINT = {
-  need: '暮らしに必要なもの（食費・日用品など）',
-  grow: '自分を育てるもの（本・講座・学びの道具など）',
-  waste: 'あとから見てムダだったもの',
+  get need() { return L('暮らしに必要なもの（食費・日用品など）', 'Things you need (food, daily needs…)'); },
+  get grow() { return L('自分を育てるもの（本・講座・学びの道具など）', 'Things that help you grow (books, courses…)'); },
+  get waste() { return L('あとから見てムダだったもの', 'Looking back, a waste'); },
 };
 const showTagHint = () => state.entries.length < 30 || !!sheet?.tagTapped;
 
@@ -1059,7 +1092,7 @@ async function followRecurring(before, after) {
     render();
   };
   await put(after.amount);
-  toast(`${item.name}は次回から ${yen(after.amount)}`, { label: '今回だけ', run: () => put(old) });
+  toast(L(`${item.name}は次回から ${yen(after.amount)}`, `${item.name} is ${yen(after.amount)} from now on`), { label: L('今回だけ', 'Just this time'), run: () => put(old) });
 }
 
 /** Turn a record into a monthly payment: the recurring sheet opens, filled in from the record. */
@@ -1091,7 +1124,7 @@ async function deleteEntry() {
   state.entries = state.entries.filter((e) => e.id !== removed.id);
   await db.remove('entries', removed.id);
   closeSheet(); render();
-  toast('削除しました', { label: '元に戻す', run: async () => {
+  toast(L('削除しました', 'Deleted'), { label: L('元に戻す', 'Undo'), run: async () => {
     state.entries.push(removed); sortEntries(); await db.put('entries', removed); render();
   } });
 }
@@ -1110,7 +1143,7 @@ async function quickAdd(i) {
   sortEntries();
   await db.put('entries', e);
   closeSheet(); render();
-  toast(`記録しました：${f.memo || catName(f.categoryId)} ${yen(f.amount)}`, { label: '元に戻す', run: async () => {
+  toast(L(`記録しました：${f.memo || catName(f.categoryId)} ${yen(f.amount)}`, `Recorded: ${f.memo || catName(f.categoryId)} ${yen(f.amount)}`), { label: L('元に戻す', 'Undo'), run: async () => {
     state.entries = state.entries.filter((x) => x.id !== e.id); await db.remove('entries', e.id); render();
   } });
 }
@@ -1127,42 +1160,42 @@ function yearMarkup() {
   const y = yearReview(state.entries, state.recurring, ysheet.year);
   const diff = (a, b) => (b ? `${a >= b ? '+' : '−'}${yen(Math.abs(a - b)).slice(1)}` : '');
   const line = y.grow >= y.waste
-    ? `GROW が WASTE を ${yen(y.grow - y.waste)} 上回りました。`
-    : `WASTE が GROW を ${yen(y.waste - y.grow)} 上回りました。`;
+    ? L(`GROW が WASTE を ${yen(y.grow - y.waste)} 上回りました。`, `GROW beat WASTE by ${yen(y.grow - y.waste)}.`)
+    : L(`WASTE が GROW を ${yen(y.waste - y.grow)} 上回りました。`, `WASTE beat GROW by ${yen(y.waste - y.grow)}.`);
   const max = Math.max(1, ...y.topCategories.map((c) => c.amount));
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
       <span class="left"></span>
-      <span class="sheet-title" id="sheet-title">${y.year}年の足あと</span>
-      <button class="text-btn strong right" data-action="close">閉じる</button>
+      <span class="sheet-title" id="sheet-title">${L(`${y.year}年の足あと`, `Your ${y.year}`)}</span>
+      <button class="text-btn strong right" data-action="close">${L('閉じる', 'Close')}</button>
     </div>
     <div class="sheet-body" style="padding-bottom:calc(var(--safe-b) + 20px)">
       <div class="month-nav" style="margin-bottom:8px">
-        <button class="icon-btn" data-action="year-step" data-step="-1" aria-label="前の年">${ICON.left}</button>
-        <span class="label">${y.year}年</span>
-        <button class="icon-btn" data-action="year-step" data-step="1" aria-label="次の年" ${y.year >= new Date().getFullYear() ? 'disabled' : ''}>${ICON.right}</button>
+        <button class="icon-btn" data-action="year-step" data-step="-1" aria-label="${L('前の年', 'Previous year')}">${ICON.left}</button>
+        <span class="label">${L(`${y.year}年`, `${y.year}`)}</span>
+        <button class="icon-btn" data-action="year-step" data-step="1" aria-label="${L('次の年', 'Next year')}" ${y.year >= new Date().getFullYear() ? 'disabled' : ''}>${ICON.right}</button>
       </div>
       <section class="group pad">
-        <div class="hero-label">1年の出費</div>
+        <div class="hero-label">${L('1年の出費', 'Spent this year')}</div>
         <div class="hero-amount" style="font-size:36px"><span class="yen">¥</span>${num(y.total)}</div>
-        <div class="hero-foot"><span>${y.last.total ? `${y.year - 1}年より ${diff(y.total, y.last.total)}` : ''}</span></div>
+        <div class="hero-foot"><span>${y.last.total ? L(`${y.year - 1}年より ${diff(y.total, y.last.total)}`, `${diff(y.total, y.last.total)} vs. ${y.year - 1}`) : ''}</span></div>
       </section>
-      <div class="section-head"><span>GROW と WASTE</span></div>
+      <div class="section-head"><span>${L('GROW と WASTE', 'GROW and WASTE')}</span></div>
       <section class="group pad">
         <div class="legend">
-          <span><i class="dot seg-grow"></i>GROW<b>${yen(y.grow)}</b><small>${y.last.grow ? `前年 ${yen(y.last.grow)}` : ''}</small></span>
-          <span><i class="dot seg-waste"></i>WASTE<b>${yen(y.waste)}</b><small>${y.last.waste ? `前年 ${yen(y.last.waste)}` : ''}</small></span>
+          <span><i class="dot seg-grow"></i>GROW<b>${yen(y.grow)}</b><small>${y.last.grow ? L(`前年 ${yen(y.last.grow)}`, `Last year ${yen(y.last.grow)}`) : ''}</small></span>
+          <span><i class="dot seg-waste"></i>WASTE<b>${yen(y.waste)}</b><small>${y.last.waste ? L(`前年 ${yen(y.last.waste)}`, `Last year ${yen(y.last.waste)}`) : ''}</small></span>
           <span><i class="dot seg-need"></i>NEED<b>${yen(y.need)}</b></span>
         </div>
-        <p class="note" style="padding:12px 0 0;font-size:14px;color:var(--ink)">${y.total ? line : 'この年の記録はありません。'}</p>
+        <p class="note" style="padding:12px 0 0;font-size:14px;color:var(--ink)">${y.total ? line : L('この年の記録はありません。', 'No records this year.')}</p>
       </section>
-      <div class="section-head"><span>多く使ったカテゴリ</span></div>
+      <div class="section-head"><span>${L('多く使ったカテゴリ', 'Top categories')}</span></div>
       <section class="group">${y.topCategories.map((c) => `
         <div class="row plain share-row"><span class="main"><span class="title">${ico(c.categoryId)}${esc(catName(c.categoryId))}</span></span>
           <span class="amount">${yen(c.amount)}</span>
-          <span class="share-bar" aria-hidden="true"><span style="width:${((c.amount / max) * 100).toFixed(1)}%"></span></span></div>`).join('') || '<div class="empty">記録がありません。</div>'}</section>
-      ${y.subscriptionsPerYear ? `<div class="section-head"><span>今のサブスクを1年続けると</span></div>
+          <span class="share-bar" aria-hidden="true"><span style="width:${((c.amount / max) * 100).toFixed(1)}%"></span></span></div>`).join('') || `<div class="empty">${L('記録がありません。', 'No records.')}</div>`}</section>
+      ${y.subscriptionsPerYear ? `<div class="section-head"><span>${L('今のサブスクを1年続けると', 'Your subscriptions over a year')}</span></div>
       <section class="group pad"><div class="hero-amount" style="font-size:28px;margin:0"><span class="yen">¥</span>${num(y.subscriptionsPerYear)}</div></section>` : ''}
     </div>`;
 }
@@ -1194,32 +1227,32 @@ function recurringMarkup() {
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
-      <button class="close-btn left" data-action="close" aria-label="閉じる">${ICON.close}</button>
-      <span class="sheet-title" id="sheet-title">${r.isNew ? '定期支出を追加' : '定期支出を編集'}</span>
-      <span class="right bar-actions">${r.isNew ? '' : `<button class="icon-btn danger" data-action="r-delete" aria-label="「${esc(r.name)}」を削除">${ICON.trash}</button>`}<button class="text-btn strong" data-action="r-save" ${valid ? '' : 'disabled'}>保存</button></span>
+      <button class="close-btn left" data-action="close" aria-label="${L('閉じる', 'Close')}">${ICON.close}</button>
+      <span class="sheet-title" id="sheet-title">${r.isNew ? L('定期支出を追加', 'New payment') : L('定期支出を編集', 'Edit payment')}</span>
+      <span class="right bar-actions">${r.isNew ? '' : `<button class="icon-btn danger" data-action="r-delete" aria-label="${esc(L(`「${r.name}」を削除`, `Delete “${r.name}”`))}">${ICON.trash}</button>`}<button class="text-btn strong" data-action="r-save" ${valid ? '' : 'disabled'}>${L('保存', 'Save')}</button></span>
     </div>
     <div class="sheet-body" style="padding-bottom:calc(var(--safe-b) + 16px)">
       <section class="group" style="margin-top:8px">
-        <div class="field-row"><label for="r-name">名前</label><input id="r-name" data-rfield="name" value="${esc(r.name)}" placeholder="例：YouTube" autocomplete="off"></div>
-        <div class="field-row"><label for="r-amount">金額</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
-        <div class="field-row"><label for="r-date">${r.isNew ? '初回の支払日' : '次の支払日'}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
+        <div class="field-row"><label for="r-name">${L('名前', 'Name')}</label><input id="r-name" data-rfield="name" value="${esc(r.name)}" placeholder="${L('例：YouTube', 'e.g. YouTube')}" autocomplete="off"></div>
+        <div class="field-row"><label for="r-amount">${L('金額', 'Amount')}</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
+        <div class="field-row"><label for="r-date">${r.isNew ? L('初回の支払日', 'First payment') : L('次の支払日', 'Next payment')}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
       </section>
       ${r.isNew ? '' : `
       <section class="group" style="margin-top:12px">
-        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? '休止する' : '再開する'}</span><span class="sub">${r.active ? '使わない月や解約したとき。過去の記録は残ります' : resumeNote(r)}</span></span></button>
-        ${r.kind === 'savings' ? '' : '<button class="row plain" data-action="r-ics"><span class="main stack"><span class="title" style="color:var(--brand-ink)">カレンダーに追加</span><span class="sub">更新前に iPhone のカレンダーから通知が届きます</span></span></button>'}
+        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? L('休止する', 'Pause') : L('再開する', 'Resume')}</span><span class="sub">${r.active ? L('使わない月や解約したとき。過去の記録は残ります', 'For months you don’t use it, or after cancelling. Past records stay.') : resumeNote(r)}</span></span></button>
+        ${r.kind === 'savings' ? '' : `<button class="row plain" data-action="r-ics"><span class="main stack"><span class="title" style="color:var(--brand-ink)">${L('カレンダーに追加', 'Add to Calendar')}</span><span class="sub">${L('更新前に iPhone のカレンダーから通知が届きます', 'Your iPhone Calendar reminds you before it renews')}</span></span></button>`}
       </section>`}
-      <div class="section-head" style="padding-left:4px"><span>種類</span></div>
-      ${seg('r-kind', r.kind, [['fixed', '固定費'], ['subscription', 'サブスク'], ['savings', '先取り貯蓄']])}
-      <div class="section-head" style="padding-left:4px"><span>くり返し</span></div>
-      ${seg('r-cycle', r.cycle, [['monthly', '毎月'], ['yearly', '毎年']])}
-      ${r.kind === 'savings' ? '<p class="note" style="padding-left:4px">先取り貯蓄は支出として記録しません。毎月いくら未来に回しているかを見えるようにするためのものです。</p>' : `
-      <div class="section-head" style="padding-left:4px"><span>カテゴリ</span></div>
-      <div class="chips" style="padding-top:0">${cats.map((c) => `<button class="chip" data-action="r-cat" data-cat="${esc(c.id)}" aria-pressed="${r.categoryId === c.id}">${iconSvg(c.icon, 16)}${esc(c.name)}</button>`).join('')}</div>
-      <div class="section-head" style="padding-left:4px"><span>タグ</span></div>
+      <div class="section-head" style="padding-left:4px"><span>${L('種類', 'Type')}</span></div>
+      ${seg('r-kind', r.kind, [['fixed', KIND_LABEL.fixed], ['subscription', KIND_LABEL.subscription], ['savings', KIND_LABEL.savings]])}
+      <div class="section-head" style="padding-left:4px"><span>${L('くり返し', 'Repeats')}</span></div>
+      ${seg('r-cycle', r.cycle, [['monthly', L('毎月', 'Monthly')], ['yearly', L('毎年', 'Yearly')]])}
+      ${r.kind === 'savings' ? `<p class="note" style="padding-left:4px">${L('先取り貯蓄は支出として記録しません。毎月いくら未来に回しているかを見えるようにするためのものです。', 'Savings aren’t recorded as spending. They show how much you put toward the future each month.')}</p>` : `
+      <div class="section-head" style="padding-left:4px"><span>${L('カテゴリ', 'Category')}</span></div>
+      <div class="chips" style="padding-top:0">${cats.map((c) => `<button class="chip" data-action="r-cat" data-cat="${esc(c.id)}" aria-pressed="${r.categoryId === c.id}">${iconSvg(c.icon, 16)}${esc(cname(c))}</button>`).join('')}</div>
+      <div class="section-head" style="padding-left:4px"><span>${L('タグ', 'Tag')}</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="r-tag" data-v="${t}" aria-pressed="${r.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
-      <div class="section-head" style="padding-left:4px"><span>更新前のお知らせ（アプリ内）</span></div>
-      ${seg('r-remind', r.remindDaysBefore ?? 'none', [['none', 'なし'], ['1', '前日'], ['3', '3日前'], ['7', '7日前']])}`}
+      <div class="section-head" style="padding-left:4px"><span>${L('更新前のお知らせ（アプリ内）', 'Reminder before renewal (in the app)')}</span></div>
+      ${seg('r-remind', r.remindDaysBefore ?? 'none', [['none', L('なし', 'None')], ['1', L('前日', '1 day')], ['3', L('3日前', '3 days')], ['7', L('7日前', '7 days')]])}`}
     </div>`;
 }
 
@@ -1236,7 +1269,7 @@ async function saveRecurring() {
   const key = (n) => n.trim().toLowerCase();
   if (r.isNew && !state.recurring.some((x) => x.id === r.id)) {
     const same = state.recurring.find((x) => key(x.name) === key(r.name));
-    if (same && !confirm(`「${same.name}」はすでに登録されています。もう1件追加しますか？`)) return;
+    if (same && !confirm(L(`「${same.name}」はすでに登録されています。もう1件追加しますか？`, `“${same.name}” is already in your list. Add another one?`))) return;
   }
   const item = {
     id: r.id,
@@ -1253,7 +1286,7 @@ async function saveRecurring() {
   if (item.categoryId) {
     const key = item.name.toLowerCase();
     const past = state.entries.filter((e) => e.memo && e.memo.trim().toLowerCase() === key && e.categoryId !== item.categoryId);
-    if (past.length && confirm(`過去の「${item.name}」の記録 ${past.length} 件も「${catName(item.categoryId)}」に移しますか？\n移すと、1日あたりの金額や Insights が正しく計算されます。`)) {
+    if (past.length && confirm(L(`過去の「${item.name}」の記録 ${past.length} 件も「${catName(item.categoryId)}」に移しますか？\n移すと、1日あたりの金額や分析が正しく計算されます。`, `Move ${count(past.length, '', 'past record')} for “${item.name}” to “${catName(item.categoryId)}” as well?\nThat keeps “Left for today” and Insights correct.`))) {
       const moved = past.map((e) => ({ ...e, categoryId: item.categoryId, updatedAt: now }));
       const byId = new Map(moved.map((e) => [e.id, e]));
       state.entries = state.entries.map((e) => byId.get(e.id) ?? e);
@@ -1270,7 +1303,7 @@ async function deleteRecurring() {
   state.recurring = state.recurring.filter((x) => x.id !== removed.id);
   await db.remove('recurring', removed.id);
   closeSheet(); render();
-  toast(`「${removed.name}」を削除しました`, { label: '元に戻す', run: async () => {
+  toast(L(`「${removed.name}」を削除しました`, `Deleted “${removed.name}”`), { label: L('元に戻す', 'Undo'), run: async () => {
     state.recurring = [...state.recurring, removed]; await db.put('recurring', removed); render();
   } });
 }
@@ -1294,14 +1327,14 @@ async function setRecurringActive(id, on) {
   await db.put('recurring', item);
   if (charged) await postRecurring();
   render();
-  if (!on) toast(item.kind === 'subscription' ? '休止しました。サービス側の解約もお忘れなく' : '休止しました');
-  else toast(charged ? `再開しました。今日の ${yen(item.amount)} を記録しました` : '再開しました');
+  if (!on) toast(item.kind === 'subscription' ? L('休止しました。サービス側の解約もお忘れなく', 'Paused. Remember to cancel with the service too') : L('休止しました', 'Paused'));
+  else toast(charged ? L(`再開しました。今日の ${yen(item.amount)} を記録しました`, `Resumed. Today’s ${yen(item.amount)} is recorded`) : L('再開しました', 'Resumed'));
 }
 
 /** What resuming will do, shown under 再開する. */
 function resumeNote(r) {
-  if (r.nextDate >= today()) return `${dateLabel(r.nextDate)}の支払いから再び記録します`;
-  return r.kind === 'subscription' ? '今日の支払いを記録して、今日から毎月にします' : '次の支払日から再び記録します';
+  if (r.nextDate >= today()) return L(`${dateLabel(r.nextDate)}の支払いから再び記録します`, `Recording starts again with the payment on ${dateLabel(r.nextDate)}`);
+  return r.kind === 'subscription' ? L('今日の支払いを記録して、今日から毎月にします', 'Records today’s payment and repeats monthly from today') : L('次の支払日から再び記録します', 'Recording starts again on the next payment date');
 }
 
 async function toggleRecurring() {
@@ -1324,7 +1357,7 @@ let csheet = null;
 function openCategorySheet(cat) {
   sheet = null; rsheet = null;
   csheet = cat
-    ? { ...cat, budgetText: state.budget.standard[cat.id] ? num(state.budget.standard[cat.id]) : '', isNew: false }
+    ? { ...cat, name: cname(cat), storedName: cat.name, budgetText: state.budget.standard[cat.id] ? num(state.budget.standard[cat.id]) : '', isNew: false }
     : { id: 'c-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), isNewId: true, name: '', icon: 'tag', kind: 'variable', carryover: 'reset', defaultTag: 'need', archived: false, budgetText: '', isNew: true };
   $('#sheet').innerHTML = categoryMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
@@ -1339,32 +1372,32 @@ function categoryMarkup() {
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
-      <button class="close-btn left" data-action="close" aria-label="閉じる">${ICON.close}</button>
-      <span class="sheet-title" id="sheet-title">${c.isNew ? 'カテゴリを追加' : 'カテゴリを編集'}</span>
-      <button class="text-btn strong right" data-action="c-save" ${c.name.trim() ? '' : 'disabled'}>保存</button>
+      <button class="close-btn left" data-action="close" aria-label="${L('閉じる', 'Close')}">${ICON.close}</button>
+      <span class="sheet-title" id="sheet-title">${c.isNew ? L('カテゴリを追加', 'New category') : L('カテゴリを編集', 'Edit category')}</span>
+      <button class="text-btn strong right" data-action="c-save" ${c.name.trim() ? '' : 'disabled'}>${L('保存', 'Save')}</button>
     </div>
     <div class="sheet-body" style="padding-bottom:calc(var(--safe-b) + 16px)">
       <div class="icon-preview" aria-hidden="true">${iconSvg(c.icon, 44)}</div>
       <section class="group">
-        <div class="field-row"><label for="c-name">名前</label><input id="c-name" data-cfield="name" value="${esc(c.name)}" placeholder="例：ペット" autocomplete="off"></div>
-        ${c.kind === 'fixed' || (c.kind === 'variable' && budgetBy() === 'total') ? '' : `<div class="field-row"><label for="c-budget">${c.kind === 'sinking' ? '毎月ためる額' : '毎月の予算'}</label><input id="c-budget" data-cfield="budgetText" inputmode="numeric" value="${esc(c.budgetText)}" placeholder="¥0"></div>`}
+        <div class="field-row"><label for="c-name">${L('名前', 'Name')}</label><input id="c-name" data-cfield="name" value="${esc(c.name)}" placeholder="${L('例：ペット', 'e.g. Pets')}" autocomplete="off"></div>
+        ${c.kind === 'fixed' || (c.kind === 'variable' && budgetBy() === 'total') ? '' : `<div class="field-row"><label for="c-budget">${c.kind === 'sinking' ? L('毎月ためる額', 'Set aside monthly') : L('毎月の予算', 'Monthly budget')}</label><input id="c-budget" data-cfield="budgetText" inputmode="numeric" value="${esc(c.budgetText)}" placeholder="¥0"></div>`}
       </section>
-      <div class="section-head" style="padding-left:4px"><span>種類</span></div>
+      <div class="section-head" style="padding-left:4px"><span>${L('種類', 'Type')}</span></div>
       ${seg('c-kind', c.kind, [['variable', CAT_KIND_LABEL.variable], ['sinking', CAT_KIND_LABEL.sinking], ['fixed', CAT_KIND_LABEL.fixed]])}
-      <p class="note" style="padding-left:4px">${c.kind === 'variable' ? '食費や日用品など。「今日使える」の計算に入ります。' : c.kind === 'sinking' ? '旅行や服など、ときどきの大きな出費のために毎月ためておく分です。使わなかった分は翌月に残ります。' : '家賃やサブスクなど。Recurring に登録した支払いが入ります。'}</p>
-      <div class="section-head" style="padding-left:4px"><span>記録するときのタグ（最初に選ばれるもの）</span></div>
+      <p class="note" style="padding-left:4px">${c.kind === 'variable' ? L('食費や日用品など。「今日使える」の計算に入ります。', 'Food, daily needs and so on. Counts toward “Left for today”.') : c.kind === 'sinking' ? L('旅行や服など、ときどきの大きな出費のために毎月ためておく分です。使わなかった分は翌月に残ります。', 'Set aside each month for bigger, occasional costs like travel or clothes. What you don’t use carries over.') : L('家賃やサブスクなど。「定期」に登録した支払いが入ります。', 'Rent, subscriptions and so on. Filled by your payments in Recurring.')}</p>
+      <div class="section-head" style="padding-left:4px"><span>${L('記録するときのタグ（最初に選ばれるもの）', 'Starting tag when recording')}</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="c-tag" data-v="${t}" aria-pressed="${c.defaultTag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       ${!c.isNew && !c.showIcons ? `
       <section class="group" style="margin-top:20px">
-        <button class="row plain" data-action="c-icons"><span class="main"><span class="title">アイコンを変える</span></span><span class="cat-icon" aria-hidden="true">${iconSvg(c.icon, 20)}</span><span class="chev" aria-hidden="true">${ICON.right}</span></button>
+        <button class="row plain" data-action="c-icons"><span class="main"><span class="title">${L('アイコンを変える', 'Change icon')}</span></span><span class="cat-icon" aria-hidden="true">${iconSvg(c.icon, 20)}</span><span class="chev" aria-hidden="true">${ICON.right}</span></button>
       </section>` : `
-      <div class="section-head" style="padding-left:4px"><span>アイコン</span></div>
+      <div class="section-head" style="padding-left:4px"><span>${L('アイコン', 'Icon')}</span></div>
       ${ICON_GROUPS.map((g) => `
-      <div class="icon-group-label">${g.label}</div>
-      <div class="icon-grid" role="group" aria-label="${g.label}">${g.keys.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>`).join('')}`}
+      <div class="icon-group-label">${L(g.label, g.en)}</div>
+      <div class="icon-grid" role="group" aria-label="${L(g.label, g.en)}">${g.keys.map((k) => `<button data-action="c-icon" data-v="${k}" aria-pressed="${c.icon === k}" aria-label="${k}">${iconSvg(k, 22)}</button>`).join('')}</div>`).join('')}`}
       ${c.isNew ? '' : `
       <section class="group" style="margin-top:20px">
-        <button class="row plain" data-action="c-archive"><span class="main stack"><span class="title ${c.archived ? '' : 'tag-waste'}">${c.archived ? 'このカテゴリを戻す' : 'このカテゴリを削除'}</span><span class="sub">${c.archived ? '記録するときの一覧に、また出るようになります' : `${used ? `記録 ${used}件はそのまま残ります` : 'まだ記録はありません'}。あとで戻せます`}</span></span></button>
+        <button class="row plain" data-action="c-archive"><span class="main stack"><span class="title ${c.archived ? '' : 'tag-waste'}">${c.archived ? L('このカテゴリを戻す', 'Restore this category') : L('このカテゴリを削除', 'Delete this category')}</span><span class="sub">${c.archived ? L('記録するときの一覧に、また出るようになります', 'It shows again when you record') : L(`${used ? `記録 ${used}件はそのまま残ります` : 'まだ記録はありません'}。あとで戻せます`, `${used ? `Its ${count(used, '', 'record')} stay` : 'No records yet'}. You can restore it later`)}</span></span></button>
       </section>`}
 
     </div>`;
@@ -1384,7 +1417,8 @@ async function saveCategory() {
   const icon = c.icon || FALLBACK_ICON;
   const cat = {
     id: c.id ?? 'c-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    name: c.name.trim(), icon, kind: c.kind,
+    // An untouched built-in name shown in English keeps its stored (Japanese) name.
+    name: c.storedName && c.name.trim() === categoryName({ id: c.id, name: c.storedName }) ? c.storedName : c.name.trim(), icon, kind: c.kind,
     carryover: c.kind === 'sinking' ? 'both' : c.kind === 'fixed' ? 'reset' : (c.carryover === 'both' ? 'reset' : c.carryover ?? 'reset'),
     defaultTag: c.defaultTag, archived: !!c.archived,
     order: typeof c.order === 'number' ? c.order : Math.max(0, ...state.categories.map((x) => x.order ?? 0)) + 1,
@@ -1408,12 +1442,12 @@ async function toggleArchiveCategory() {
   const { id, name, archived } = csheet;
   await saveCategory();
   // Deleting only hides it (records keep their category), so it can come straight back.
-  if (archived) toast(`「${name}」を削除しました`, { label: '元に戻す', run: async () => {
+  if (archived) toast(L(`「${name}」を削除しました`, `Deleted “${name}”`), { label: L('元に戻す', 'Undo'), run: async () => {
     const cat = { ...state.categories.find((x) => x.id === id), archived: false };
     state.categories = state.categories.map((x) => (x.id === id ? cat : x));
     await db.put('categories', cat); render();
   } });
-  else toast(`「${name}」を戻しました`);
+  else toast(L(`「${name}」を戻しました`, `Restored “${name}”`));
 }
 
 // ---------- duplicate recurring items ----------
@@ -1431,8 +1465,8 @@ async function offerDuplicateCleanup() {
   const dups = duplicateRecurring();
   if (!dups.length) return;
   const extra = dups.reduce((s, g) => s + g.length - 1, 0);
-  const names = dups.map((g) => `${g[0].name} ×${g.length}`).join('、');
-  if (!confirm(`同じ定期支出が重複して登録されています（${names}）。1件ずつにまとめますか？`)) return;
+  const names = dups.map((g) => `${g[0].name} ×${g.length}`).join(L('、', ', '));
+  if (!confirm(L(`同じ定期支出が重複して登録されています（${names}）。1件ずつにまとめますか？`, `Some payments are listed more than once (${names}). Merge them into one each?`))) return;
   const removeIds = new Set();
   for (const g of dups) {
     const [, ...rest] = [...g].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -1444,7 +1478,7 @@ async function offerDuplicateCleanup() {
   state.recurring = state.recurring.filter((r) => !removeIds.has(r.id));
   state.entries = state.entries.filter((e) => !removeEntries.includes(e));
   render();
-  toast(`${extra} 件の重複をまとめました`);
+  toast(L(`${extra} 件の重複をまとめました`, `Merged ${count(extra, '', 'duplicate')}`));
 }
 
 // ---------- data ----------
@@ -1463,7 +1497,7 @@ async function backup() {
   const file = typeof File === 'function' ? new File([text], name, { type: 'application/json' }) : null;
   let shared = false;
   if (file && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Money Atlas のバックアップ' }); shared = true; }
+    try { await navigator.share({ files: [file], title: L('Money Atlas のバックアップ', 'Money Atlas backup') }); shared = true; }
     catch (err) { if (err.name === 'AbortError') return; } // cancelled: not backed up; anything else: download instead
   }
   if (!shared) download(name, text);
@@ -1476,7 +1510,7 @@ async function importExpenseBookFile(file) {
     const { entries, categories, report } = importExpenseBook(decodeExpenseBook(await file.arrayBuffer()));
     const existing = new Set(state.entries.map((e) => e.id));
     const added = entries.filter((e) => !existing.has(e.id));
-    if (!confirm(`${entries.length.toLocaleString('ja-JP')} 件のうち、新しい ${added.length.toLocaleString('ja-JP')} 件を読み込みます。よろしいですか？`)) return;
+    if (!confirm(L(`${entries.length.toLocaleString('ja-JP')} 件のうち、新しい ${added.length.toLocaleString('ja-JP')} 件を読み込みます。よろしいですか？`, `Import ${count(added.length, '', 'new record')} out of ${entries.length.toLocaleString('en-US')}?`))) return;
     let next = Math.max(0, ...state.categories.map((c) => c.order ?? 0));
     const newCats = categories.filter((c) => !catById(c.id)).map((c) => ({ ...c, icon: DEFAULT_ICON_KEYS[c.id] ?? FALLBACK_ICON, order: ++next }));
     state.categories.push(...newCats);
@@ -1486,31 +1520,31 @@ async function importExpenseBookFile(file) {
     await db.putMany('entries', added);
     const flagged = Object.values(report.flagged).reduce((s, ids) => s + ids.length, 0);
     render();
-    toast(`${added.length.toLocaleString('ja-JP')} 件を読み込みました${flagged ? `（要確認 ${flagged} 件）` : ''}`);
+    toast(L(`${added.length.toLocaleString('ja-JP')} 件を読み込みました${flagged ? `（要確認 ${flagged} 件）` : ''}`, `Imported ${count(added.length, '', 'record')}${flagged ? ` (${flagged} to check)` : ''}`));
   } catch (err) {
-    alert('読み込めませんでした：' + err.message);
+    alert(L('読み込めませんでした：', 'Couldn’t import: ') + err.message);
   }
 }
 
 async function restoreFile(file) {
   try {
     const data = JSON.parse(await file.text());
-    if (data.app !== 'money-atlas') throw new Error('Money Atlas のバックアップではありません');
-    if (!confirm(`${data.entries.length.toLocaleString('ja-JP')} 件の記録で、今のデータをすべて置き換えます。よろしいですか？`)) return;
+    if (data.app !== 'money-atlas') throw new Error(L('Money Atlas のバックアップではありません', 'This isn’t a Money Atlas backup'));
+    if (!confirm(L(`${data.entries.length.toLocaleString('ja-JP')} 件の記録で、今のデータをすべて置き換えます。よろしいですか？`, `Replace all your current data with ${count(data.entries.length, '', 'record')} from the backup?`))) return;
     await db.importAll(data);
-    await load(); applyTheme(); render(); toast('バックアップから戻しました');
+    await load(); applyTheme(); applyLang(); render(); toast(L('バックアップから戻しました', 'Restored from the backup'));
   } catch (err) {
-    alert('戻せませんでした：' + err.message);
+    alert(L('戻せませんでした：', 'Couldn’t restore: ') + err.message);
   }
 }
 
 async function wipeAll() {
-  if (!confirm('すべての記録・予算・設定を削除します。元に戻せません。')) return;
-  if (!confirm('本当に削除しますか？先にバックアップを書き出すことをおすすめします。')) return;
+  if (!confirm(L('すべての記録・予算・設定を削除します。元に戻せません。', 'This deletes all records, budgets and settings. It can’t be undone.'))) return;
+  if (!confirm(L('本当に削除しますか？先にバックアップを書き出すことをおすすめします。', 'Delete everything? Exporting a backup first is a good idea.'))) return;
   await db.wipe();
   state.entries = []; state.categories = []; state.budget = { standard: {}, overrides: {}, startMonth: null };
   state.settings = { theme: 'auto', lastBackup: null, since: new Date().toISOString() };
-  await load(); applyTheme(); render(); toast('削除しました');
+  await load(); applyTheme(); applyLang(); render(); toast(L('削除しました', 'Deleted'));
   if (needsWelcome()) { welcome = { step: 1, amountText: '' }; showWelcome(); }
 }
 
@@ -1549,7 +1583,7 @@ document.addEventListener('click', async (ev) => {
   }
   else if (a === 'budget-month') { state.budgetMonth = addMonths(state.budgetMonth, Number(el.dataset.step)); render(); }
   else if (a === 'budget-reset-month') {
-    if (!confirm(`${monthLabel(state.budgetMonth)}だけの金額を消して、いつもの予算に戻しますか？`)) return;
+    if (!confirm(L(`${monthLabel(state.budgetMonth)}だけの金額を消して、いつもの予算に戻しますか？`, `Clear the amounts for ${monthLabel(state.budgetMonth)} and go back to the usual budget?`))) return;
     delete state.budget.overrides?.[state.budgetMonth];
     await saveBudget(); render();
   }
@@ -1582,6 +1616,7 @@ document.addEventListener('click', async (ev) => {
     document.querySelector('.cat-trend')?.closest('section')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   else if (a === 'theme') { state.settings.theme = el.dataset.themeValue; applyTheme(); await saveSettings(); render(); }
+  else if (a === 'lang') { state.settings.lang = el.dataset.lang; applyLang(); await saveSettings(); render(); }
   else if (a === 'r-new') {
     const kind = el.dataset.kind ?? 'subscription';
     const draft = kind === 'fixed' ? { kind, categoryId: 'housing', remindDaysBefore: null }
@@ -1771,41 +1806,41 @@ const needsWelcome = () => !state.settings.welcomed && !state.entries.length;
 
 function welcomeMarkup() {
   const dots = [1, 2, 3].map((n) => `<i class="${n === welcome.step ? 'on' : ''}"></i>`).join('');
-  const head = `<div class="wl-top"><span class="wl-dots" aria-label="${welcome.step} / 3">${dots}</span><button class="text-btn" data-action="wl-done">スキップ</button></div>`;
+  const head = `<div class="wl-top"><span class="wl-dots" aria-label="${welcome.step} / 3">${dots}</span><button class="text-btn" data-action="wl-done">${L('スキップ', 'Skip')}</button></div>`;
   if (welcome.step === 1) return `${head}
     <div class="wl-body">
       <img class="wl-icon" src="icons/icon-180.png" alt="">
-      <h1>Money Atlas へようこそ</h1>
-      <p>使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すための家計簿です。</p>
-      <p class="wl-k">記録するときに、3つから選びます</p>
+      <h1>${L('Money Atlas へようこそ', 'Welcome to Money Atlas')}</h1>
+      <p>${L('使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すための家計簿です。', 'A spending log that helps you cut waste and put more of your money into growing yourself.')}</p>
+      <p class="wl-k">${L('記録するときに、3つから選びます', 'Each record gets one of three tags')}</p>
       <div class="wl-tags">
         <div><b class="tag-need">NEED</b><span>${TAG_HINT.need}</span></div>
         <div><b class="tag-grow">GROW</b><span>${TAG_HINT.grow}</span></div>
         <div><b class="tag-waste">WASTE</b><span>${TAG_HINT.waste}</span></div>
       </div>
-      <p>Home には、自分で選んで使ったお金のうち GROW がどれだけかが出ます。この割合を少しずつ増やしていくのが目標です。</p>
+      <p>${L('ホームには、自分で選んで使ったお金のうち GROW がどれだけかが出ます。この割合を少しずつ増やしていくのが目標です。', 'Home shows how much of the money you choose to spend goes to GROW. The goal is to raise that share, little by little.')}</p>
     </div>
-    <div class="wl-foot"><button class="btn primary block" data-action="wl-next">次へ</button></div>`;
+    <div class="wl-foot"><button class="btn primary block" data-action="wl-next">${L('次へ', 'Next')}</button></div>`;
   if (welcome.step === 2) return `${head}
     <div class="wl-body">
-      <h1>1か月に使うお金は？</h1>
-      <p>食費や日用品など、ふだんの出費に使う金額です。家賃やサブスクは入れません。</p>
-      <label class="wl-amount"><span class="yen">¥</span><input id="wl-amount" inputmode="numeric" data-wfield="amountText" value="${welcome.amountText ? num(Number(welcome.amountText)) : ''}" placeholder="50,000" aria-label="1か月に使うお金"></label>
-      <p class="note">この金額から、今日あといくら使えるかを毎日出します。あとで Settings の「カテゴリと予算」で変えたり、カテゴリごとに分けたりできます。</p>
+      <h1>${L('1か月に使うお金は？', 'How much do you spend a month?')}</h1>
+      <p>${L('食費や日用品など、ふだんの出費に使う金額です。家賃やサブスクは入れません。', 'For everyday things like food and daily needs. Leave out rent and subscriptions.')}</p>
+      <label class="wl-amount"><span class="yen">¥</span><input id="wl-amount" inputmode="numeric" data-wfield="amountText" value="${welcome.amountText ? num(Number(welcome.amountText)) : ''}" placeholder="50,000" aria-label="${L('1か月に使うお金', 'To spend each month')}"></label>
+      <p class="note">${L('この金額から、今日あといくら使えるかを毎日出します。あとで設定の「カテゴリと予算」で変えたり、カテゴリごとに分けたりできます。', 'Each day, this works out how much you have left for today. You can change it, or split it by category, later in Settings → Categories & budget.')}</p>
     </div>
     <div class="wl-foot">
-      <button class="btn primary block" data-action="wl-next">次へ</button>
-      <button class="text-btn wl-later" data-action="wl-skip-budget">あとで決める</button>
+      <button class="btn primary block" data-action="wl-next">${L('次へ', 'Next')}</button>
+      <button class="text-btn wl-later" data-action="wl-skip-budget">${L('あとで決める', 'Decide later')}</button>
     </div>`;
   return `${head}
     <div class="wl-body">
-      <h1>家賃やサブスクは？</h1>
-      <p>Recurring に登録しておくと、支払日に自動で記録されます。サブスクは更新の数日前に Home でお知らせするので、続けるか見直すきっかけになります。</p>
-      <p class="note">使い方は、いつでも Settings の「使い方」で見られます。</p>
+      <h1>${L('家賃やサブスクは？', 'Rent or subscriptions?')}</h1>
+      <p>${L('「定期」に登録しておくと、支払日に自動で記録されます。サブスクは更新の数日前にホームでお知らせするので、続けるか見直すきっかけになります。', 'Add them in Recurring and they’re recorded on the day they’re paid. Home reminds you a few days before a subscription renews — a good moment to ask if it’s worth keeping.')}</p>
+      <p class="note">${L('使い方は、いつでも設定の「使い方」で見られます。', 'You can always find “How it works” in Settings.')}</p>
     </div>
     <div class="wl-foot">
-      <button class="btn primary block" data-action="wl-recurring">Recurring に登録する</button>
-      <button class="text-btn wl-later" data-action="wl-done">あとで（記録をはじめる）</button>
+      <button class="btn primary block" data-action="wl-recurring">${L('定期に登録する', 'Add in Recurring')}</button>
+      <button class="text-btn wl-later" data-action="wl-done">${L('あとで（記録をはじめる）', 'Later — start recording')}</button>
     </div>`;
 }
 
@@ -1814,7 +1849,7 @@ function showWelcome() {
   if (!welcome) { el?.remove(); return; }
   if (!el) {
     el = document.createElement('div');
-    el.id = 'welcome'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'はじめに');
+    el.id = 'welcome'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', L('はじめに', 'Getting started'));
     document.body.append(el);
   }
   el.innerHTML = welcomeMarkup();
@@ -1860,6 +1895,7 @@ document.addEventListener('change', (ev) => {
 (async () => {
   await load();
   applyTheme();
+  applyLang();
   render();
   if (needsWelcome()) { welcome = { step: 1, amountText: '' }; showWelcome(); }
   else if (startOnRecord() && state.entries.length > 0) openSheet(null);

@@ -431,6 +431,8 @@ a { color: var(--brand-ink); }
 .cat-grid { gap: 6px; padding-top: 10px; }
 .cat-btn { flex-direction: row; justify-content: center; gap: 4px; min-height: 40px; padding: 0 4px; font-size: 13px; }
 .cat-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+/* English words are longer than two kanji: in English the icon sits above the name so the name gets the full width. */
+:root[lang="en"] .cat-btn { flex-direction: column; gap: 2px; min-height: 46px; padding: 4px 2px; font-size: 12px; }
 .memo-chips { padding-top: 6px; }
 .amount-display { font-size: 46px; }
 
