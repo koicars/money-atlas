@@ -493,6 +493,10 @@ a { color: var(--brand-ink); }
 .home-tile .t-sub { font-size: 12px; line-height: 1.4; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .home-tile .t-sub.link { color: var(--brand-ink); font-weight: 600; }
 .home-tiles + .group, .home-tiles + .section-head { margin-top: 8px; }
+/* This month's balance and the per-day amount, side by side at the same size. */
+.home-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.home-pair .home-tile .t-value { font-size: 28px; }
+.home-pair .t-sub.over { color: var(--waste); }
 .renewal { margin-top: 8px; }
 .renewal .sub.soon { color: var(--brand-ink); }
 /* Records: an icon tile, what it was (or the category), and the amount. */
@@ -512,6 +516,7 @@ a { color: var(--brand-ink); }
 @media (max-width: 360px) {
   .home-tile { padding: 11px 12px 12px; }
   .home-tile .t-value { font-size: 28px; }
+  .home-pair .home-tile .t-value { font-size: 23px; }
   .mix-legend { font-size: 11px; gap: 4px 6px; }
   .mix-legend .dot { display: none; }
 }

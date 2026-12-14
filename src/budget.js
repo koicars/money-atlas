@@ -107,7 +107,7 @@ export function everydayBudget(args) {
 
 /**
  * The numbers behind the Today screen.
- * @returns {{ budget:number, spent:number, left:number, daysLeft:number, today:number, spentToday:number, ratio:number }}
+ * @returns {{ budget:number, perDay:number, spent:number, left:number, daysLeft:number, today:number, spentToday:number, ratio:number }}
  */
 export function todaySummary({ budget, categories, entries, today }) {
   const month = monthOf(today);
@@ -125,9 +125,11 @@ export function todaySummary({ budget, categories, entries, today }) {
   const daysLeft = daysInMonth(month) - Number(today.slice(8, 10)) + 1;
   // Spread what was left this morning over the remaining days, then take off today's spending.
   const leftThisMorning = total - (spent - spentToday);
-  const todayAllowance = Math.floor(leftThisMorning / daysLeft) - spentToday;
+  const perDay = Math.floor(leftThisMorning / daysLeft);
+  const todayAllowance = perDay - spentToday;
   return {
     budget: total,
+    perDay,
     spent,
     left: total - spent,
     daysLeft,
