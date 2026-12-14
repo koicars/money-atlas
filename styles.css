@@ -460,9 +460,10 @@ a { color: var(--brand-ink); }
 .icon-group-label { padding: 12px 4px 0; font-size: 12px; color: var(--ink-soft); }
 
 /* ---------- Today ---------- */
-/* Two tiles open the page — the share that goes to growing, and what is left for today. */
+/* Two boxes open the page — this month's budget, then the share that goes to growing. */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.home-tiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+/* The two boxes are always the same height (the taller one sets it). */
+.home-tiles { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; gap: 10px; }
 .home-tile.wide { width: 100%; }
 .home-tile .t-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; }
 /* GROW | NEED | WASTE in proportion: this year, then last year */
@@ -470,10 +471,12 @@ a { color: var(--brand-ink); }
 .home-tile .t-change { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .home-tile .t-change.up { color: var(--grow); }
 .home-tile .t-change.down { color: var(--waste); }
-.mix { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 2px; }
-.mix-row { display: flex; align-items: center; gap: 8px; width: 100%; }
-.mix-k { flex: 0 0 auto; width: 4.2em; font-size: 12px; color: var(--ink-soft); }
-.mix-bar { flex: 1; display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; }
+/* The year labels share one column as wide as the longest (Past year / Year before), so they never wrap. */
+.mix { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 8px; width: 100%; margin-top: 2px; }
+.mix-row { display: contents; }
+.mix-row:only-child .mix-bar { grid-column: 1 / -1; }
+.mix-k { min-width: 4.2em; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+.mix-bar { display: flex; gap: 2px; min-width: 0; height: 12px; border-radius: 6px; overflow: hidden; }
 .mix-row + .mix-row .mix-bar { height: 8px; opacity: .55; }
 .mix-bar i { display: block; flex-shrink: 0; }
 .mix-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; width: 100%; margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
@@ -493,13 +496,19 @@ a { color: var(--brand-ink); }
 .home-tile .t-sub { font-size: 12px; line-height: 1.4; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .home-tile .t-sub.link { color: var(--brand-ink); font-weight: 600; }
 .home-tiles + .group, .home-tiles + .section-head { margin-top: 8px; }
-/* This month's balance and the per-day amount, side by side at the same size. */
-/* One card, split in two by a thin line. */
-.home-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--radius-lg); background: var(--surface); }
-.home-pair .home-tile { background: none; }
-.home-pair .home-tile + .home-tile { background: linear-gradient(var(--hairline), var(--hairline)) left center / 1px 64% no-repeat; border-radius: 0; }
-.home-pair .home-tile .t-value { font-size: 28px; }
-.home-pair .t-sub.over { color: var(--waste); }
+/* This month's budget: spent | left at the same size, a bar of the same, per day in small. */
+.money-nums { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; width: 100%; margin-top: 6px; }
+.money-k { display: flex; flex-direction: column; min-width: 0; }
+.money-k.right { align-items: flex-end; text-align: right; }
+.money-k .t-value { margin: 1px 0 8px; }
+.spend-bar { display: block; width: 100%; height: 12px; border-radius: 6px; overflow: hidden; background: var(--hairline); }
+.spend-bar i { display: block; height: 100%; background: var(--brand); }
+.spend-bar.over i { background: var(--waste); }
+/* Per day sits on the bottom edge, level with the GROW card's legend. */
+.money-foot { width: 100%; margin-top: auto; padding-top: 8px; font-size: 12px; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.money-foot b { margin-left: 2px; color: var(--ink); font-weight: 700; }
+.money-foot.over b { color: var(--waste); }
+.home-money > .t-sub.link { margin-top: auto; padding-top: 8px; white-space: normal; }
 .renewal { margin-top: 8px; }
 .renewal .sub.soon { color: var(--brand-ink); }
 /* Records: an icon tile, what it was (or the category), and the amount. */
@@ -519,7 +528,6 @@ a { color: var(--brand-ink); }
 @media (max-width: 360px) {
   .home-tile { padding: 11px 12px 12px; }
   .home-tile .t-value { font-size: 28px; }
-  .home-pair .home-tile .t-value { font-size: 23px; }
   .mix-legend { font-size: 11px; gap: 4px 6px; }
   .mix-legend .dot { display: none; }
 }

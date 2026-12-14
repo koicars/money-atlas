@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.20.1';
+const VERSION = '0.21.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -151,8 +151,8 @@ function viewToday() {
   if (state.homeView === 'records') return viewRecords();
   const t = today();
   const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, today: t });
-  // The page opens on two numbers, then the records.
-  // Left, the point of the app: how much of the money spent by choice goes to growing
+  // The page opens on two boxes of the same size, then the records.
+  // The second box, the point of the app: how much of the money spent by choice goes to growing
   // (a year, so one big purchase does not swing it; fixed costs left out).
   const fixedIds = new Set(state.categories.filter((c) => c.kind === 'fixed').map((c) => c.id));
   const g = growShare(state.entries, monthOf(t), fixedIds);
@@ -194,32 +194,37 @@ function viewToday() {
       <span class="t-head"><span class="t-label">${L('自己投資の割合', 'Invested in yourself')}</span>${before.share === null && daysIn >= WAIT_DAYS ? `<span class="t-sub">${L('直近1年', 'Past year')}</span>` : ''}</span>
       ${growBody}
     </button>`;
-  // Below, two numbers side by side: what is left this month, and what that makes per day
-  // (fixed for the day: this morning's balance over the days left). Today's spending shows under it.
-  const big = (n) => `<span class="t-value${n < 0 ? ' negative' : ''}"><span class="u">${n < 0 ? '−' : ''}¥</span>${num(n)}</span>`;
+  // Above it, this month's budget, built like the GROW card so the two boxes match:
+  // a label, two numbers at the same size (spent | left), a bar of the same, and per day in small.
+  // Per day is this morning's balance over the days left, so it holds steady through the day.
+  const bigYen = (n) => {
+    const a = Math.abs(n);
+    const body = a >= 1e6 ? L(`${(a / 1e4).toFixed(a >= 1e7 ? 0 : 1)}万`, `${(a / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M`) : a.toLocaleString('ja-JP');
+    return `<span class="t-value${n < 0 ? ' negative' : ''}${body.length > 7 ? ' long' : ''}"><span class="u">${n < 0 ? '−' : ''}¥</span>${body}</span>`;
+  };
+  const days = L(`あと${s.daysLeft}日`, `${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go`);
+  const nums = (left) => `<span class="money-nums">
+        <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(s.spent)}</span>
+        <span class="money-k right"><span class="t-sub">${L('残り', 'Left')}</span>${left}</span>
+      </span>`;
+  const over = s.left < 0;
+  const used = s.budget > 0 ? Math.min(100, Math.max(0, (s.spent / s.budget) * 100)) : 0;
+  // Once the month is over budget there is nothing left to share out, so per day is ¥0 (in red).
+  const perDay = over ? 0 : Math.max(0, s.perDay);
   const allowance = s.budget > 0 ? `
-    <div class="home-pair">
-      <div class="home-tile">
-        <span class="t-label">${L('今月の残り', 'Left this month')}</span>
-        ${big(s.left)}
-        <span class="t-sub">${L(`あと${s.daysLeft}日`, `${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go`)}</span>
-      </div>
-      <div class="home-tile">
-        <span class="t-label">${L('1日あたり', 'Per day')}</span>
-        ${big(s.perDay)}
-        <span class="t-sub${s.today < 0 ? ' over' : ''}">${L(`今日使える ${yen(s.today)}`, `${yen(s.today)} left today`)}</span>
-      </div>
-    </div>`
+    <button class="home-tile wide home-money" data-action="home-view" data-view="records" aria-label="${esc(L(
+      `今月の予算 ${yen(s.budget)}。使った ${yen(s.spent)}、残り ${yen(s.left)}、1日あたり ${yen(perDay)}、${days}。今月の記録を開く`,
+      `This month’s budget ${yen(s.budget)}: spent ${yen(s.spent)}, ${yen(s.left)} left, ${yen(perDay)} per day, ${days}. Opens this month’s records`))}">
+      <span class="t-head"><span class="t-label">${L(`今月の予算 ${yenShort(s.budget)}`, `This month’s budget ${yenShort(s.budget)}`)}</span><span class="t-sub">${days}</span></span>
+      ${nums(bigYen(s.left))}
+      <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i></span>
+      <span class="money-foot${over ? ' over' : ''}" aria-hidden="true">${L('1日あたり', 'Per day')} <b>${yen(perDay)}</b></span>
+    </button>`
     : `
-    <button class="home-tile wide row-tile" data-action="open-budget">
-      <span class="t-main">
-        <span class="t-label">${L('今月の残り', 'Left this month')}</span>
-        <span class="t-value">—</span>
-      </span>
-      <span class="t-side">
-        <span class="t-sub">${L('予算を決めると出ます', 'Shows once you set a budget')}</span>
-        <span class="t-sub link">${L('予算を設定する', 'Set a budget')}</span>
-      </span>
+    <button class="home-tile wide home-money" data-action="open-budget">
+      <span class="t-head"><span class="t-label">${L('今月の予算', 'This month’s budget')}</span><span class="t-sub">${days}</span></span>
+      ${nums('<span class="t-value">—</span>')}
+      <span class="t-sub link">${L('予算を決めると、残りと1日あたりが出ます', 'Set a budget to see what’s left and per day')}</span>
     </button>`;
 
   const list = state.entries.length ? recentByDay() : `<section class="group"><div class="empty">${L('まだ記録がありません。下の ＋ から記録できます。', 'No records yet. Tap ＋ below to add one.')}</div></section>`;
@@ -245,7 +250,7 @@ function viewToday() {
     <div class="topbar"></div>
     <h1 class="large-title">${L('ホーム', 'Home')}</h1>
     ${installHint()}
-    <div class="home-tiles">${grow}${allowance}</div>
+    <div class="home-tiles">${allowance}${grow}</div>
     ${renewal}
     ${state.entries.length ? `<div class="section-head"><span>${L('最近の記録', 'Recent')}</span><button class="link-btn with-icon" data-action="home-view" data-view="records">${ICON.search}${L('すべて・検索', 'All & search')}</button></div>` : ''}
     ${list}
@@ -725,9 +730,9 @@ function viewHelp() {
       <p><b class="tag-grow">GROW</b>　Things that help you grow (books, courses, tools for learning). An investment in yourself.</p>
       <p><b class="tag-waste">WASTE</b>　Things that, looking back, were a waste. The more honest you are, the easier it is to cut next time.</p>
       <p>Each category can start on a tag of your choice (Categories & budget → tap the category).</p>`))}
-    ${part(L('ホームの数字', 'The numbers on Home'), L(`<p><b>自己投資</b>　直近1年に自分で選んで使ったお金のうち、GROW の割合です。家賃などの固定費は含めません。大きな買い物1回で揺れないよう、1年で見ます。</p>
-      <p><b>今月の残り・1日あたり</b>　今月の予算から使った分を引いたのが「今月の残り」、それを月末までの日数で割ったのが「1日あたり」です（1日あたりは、その日の朝の残りで計算するので、1日の中では変わりません）。その下の「今日使える」は、1日あたりから今日使った分を引いたものです。予算は設定の「カテゴリと予算」で決めます（まとめて1つの金額でも、カテゴリごとでも）。</p>`, `<p><b>Invested in yourself</b>　Of the money you chose to spend over the past year, the share tagged GROW. Fixed costs like rent are left out. It looks at a whole year so one big purchase doesn’t swing it.</p>
-      <p><b>Left this month · Per day</b>　“Left this month” is this month’s budget minus what you’ve spent; “Per day” divides it by the days left (worked out from the morning’s balance, so it holds steady through the day). “Left today” under it is the per-day amount minus what you’ve spent today. Set the budget in Settings → Categories & budget (as one amount or by category).</p>`))}
+    ${part(L('ホームの数字', 'The numbers on Home'), L(`<p><b>今月の予算</b>　予算のうち「使った」分と「残り」です。下の「1日あたり」は、残りを月末までの日数で割った金額です（その日の朝の残りで計算するので、1日の中では変わりません。予算を超えたら ¥0 です）。記録画面の「記録後、今日使える」は、1日あたりから今日使った分を引いた残りです。家賃などの固定費と、「ためて使う」カテゴリの出費は入りません。予算は設定の「カテゴリと予算」で決めます（まとめて1つの金額でも、カテゴリごとでも）。押すと今月の記録が開きます。</p>
+      <p><b>自己投資</b>　直近1年に自分で選んで使ったお金のうち、GROW の割合です。家賃などの固定費は含めません。大きな買い物1回で揺れないよう、1年で見ます。</p>`, `<p><b>This month’s budget</b>　What you’ve spent of the budget, and what’s left. “Per day” underneath is what’s left divided by the days to go (worked out from the morning’s balance, so it holds steady through the day; ¥0 once you’re over budget). On the record screen, “left for today” is the per-day amount minus what you’ve spent today. Fixed costs like rent and spending in “Saving up” categories aren’t included. Set the budget in Settings → Categories & budget (as one amount or by category). Tap it to open this month’s records.</p>
+      <p><b>Invested in yourself</b>　Of the money you chose to spend over the past year, the share tagged GROW. Fixed costs like rent are left out. It looks at a whole year so one big purchase doesn’t swing it.</p>`))}
     ${part(L('定期の支払い', 'Recurring payments'), L(`<p>家賃、光熱費、サブスクなどを「定期」に登録すると、支払日に自動で記録されます。</p>
       <p>サブスクは更新の数日前にホームでお知らせします。続けるか見直すきっかけにしてください。</p>
       <p>先取り貯蓄は、支出には数えずに、毎月いくら未来に回しているかだけを表示します。</p>`, `<p>Add rent, utilities, subscriptions and so on in Recurring, and they’re recorded automatically on the day they’re paid.</p>
