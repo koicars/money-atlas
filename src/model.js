@@ -64,6 +64,7 @@ export const CARRYOVER = /** @type {const} */ ([
  * @property {Object<string, Object<string, number>>} overrides  'YYYY-MM' -> categoryId -> yen
  * @property {number} [simple]                 one overall monthly amount for everyday spending
  * @property {'total'|'category'} [by]         which of the two sets everyday spending (missing in older data)
+ * @property {{on:boolean, from?:string}} [carry] everyday leftovers roll into the next month, counted from 'YYYY-MM'
  */
 
 /** Emoji icons used by version 0.3.x; kept so they can be converted to line icons. */

@@ -47,6 +47,7 @@ export function spentByCategory(entries, month) {
 /**
  * What rolls into `month` for one category, following its carry-over rule from the
  * month budgeting started (`budget.startMonth`). Before that month nothing carries.
+ * Used for sinking funds; everyday leftovers carry as one sum through `carryIn`.
  */
 export function carryInto(budget, category, entries, month) {
   if (category.carryover === 'reset' || !budget.startMonth || month <= budget.startMonth) return 0;
@@ -58,16 +59,50 @@ export function carryInto(budget, category, entries, month) {
   return carry;
 }
 
+/** Everyday categories: the ones that feed "Left for today". */
+const everydayCategories = (categories) => categories.filter((c) => c.kind === 'variable' && !c.archived);
+
+/** How everyday spending is budgeted. Older data has no `by`: then the categories count when any has a budget. */
+function budgetedBy(budget, variable, month) {
+  return budget.by ?? (variable.some((c) => budgetFor(budget, c.id, month) > 0) ? 'category' : 'total');
+}
+
+/** The month's everyday budget as set, before anything carried over. */
+export function everydayBase({ budget, categories, month }) {
+  const variable = everydayCategories(categories);
+  if (budgetedBy(budget, variable, month) === 'total') return budget.simple > 0 ? budget.simple : 0;
+  return variable.reduce((s, c) => s + budgetFor(budget, c.id, month), 0);
+}
+
+/**
+ * What last month's leftover adds to `month`, while carry-over is on (`budget.carry = { on, from }`).
+ * It counts from the month `from` (the month before the switch was turned on): each month's
+ * everyday budget plus what it received, minus what it spent, goes on to the next month.
+ * Only leftovers carry: a month that goes over budget passes on nothing, never a debt.
+ */
+export function carryIn({ budget, categories, entries, month }) {
+  const from = budget.carry?.on ? budget.carry.from : null;
+  if (!from || month <= from) return 0;
+  const ids = new Set(everydayCategories(categories).map((c) => c.id));
+  const spent = {};
+  for (const e of entries) {
+    const m = e.date.slice(0, 7);
+    if (m >= from && m < month && ids.has(e.categoryId)) spent[m] = (spent[m] ?? 0) + e.amount;
+  }
+  let carry = 0;
+  for (let m = from; m < month; m = addMonths(m, 1)) {
+    carry = Math.max(0, carry + everydayBase({ budget, categories, month: m }) - (spent[m] ?? 0));
+  }
+  return carry;
+}
+
 /**
  * The month's budget for everyday ('variable') spending: one overall amount (`budget.simple`) when
- * `budget.by` is 'total', the categories' own budgets (with carry-over) when it is 'category'.
- * Older data has no `by`: then the categories count when any has a budget.
+ * `budget.by` is 'total', the categories' own budgets when it is 'category', plus last month's
+ * leftover when carry-over is on.
  */
-export function everydayBudget({ budget, categories, entries, month }) {
-  const variable = categories.filter((c) => c.kind === 'variable' && !c.archived);
-  const by = budget.by ?? (variable.some((c) => budgetFor(budget, c.id, month) > 0) ? 'category' : 'total');
-  if (by === 'total') return budget.simple > 0 ? budget.simple : 0;
-  return variable.reduce((s, c) => s + budgetFor(budget, c.id, month) + carryInto(budget, c, entries, month), 0);
+export function everydayBudget(args) {
+  return everydayBase(args) + carryIn(args);
 }
 
 /**
@@ -76,7 +111,7 @@ export function everydayBudget({ budget, categories, entries, month }) {
  */
 export function todaySummary({ budget, categories, entries, today }) {
   const month = monthOf(today);
-  const variable = categories.filter((c) => c.kind === 'variable' && !c.archived);
+  const variable = everydayCategories(categories);
   const ids = new Set(variable.map((c) => c.id));
   const total = everydayBudget({ budget, categories, entries, month });
 

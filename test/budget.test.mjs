@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare, everydayBudget } from '../src/budget.js';
+import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare, everydayBudget, carryIn } from '../src/budget.js';
 
 const cats = [
   { id: 'food', kind: 'variable', carryover: 'reset' },
@@ -107,4 +107,33 @@ test('the chosen way of budgeting wins over what happens to be filled in', () =>
   assert.equal(everydayBudget({ budget: { ...budget, by: 'total' }, categories, entries: [], month }), 60000);
   assert.equal(everydayBudget({ budget: { ...budget, by: 'category' }, categories, entries: [], month }), 35000);
   assert.equal(everydayBudget({ budget: { standard: {}, simple: 60000, by: 'category' }, categories, entries: [], month }), 0);
+});
+
+test('carry-over off: the everyday budget is only what was set', () => {
+  const budget = { by: 'total', simple: 60000, standard: {}, startMonth: '2026-09', carry: { on: false } };
+  const entries = [e('2026-10-05', 'food', 20000)];
+  assert.equal(everydayBudget({ budget, categories: cats, entries, month: '2026-11' }), 60000);
+});
+
+test('carry-over on: leftovers pile up, an over-budget month passes on nothing', () => {
+  const budget = { by: 'total', simple: 60000, standard: {}, carry: { on: true, from: '2026-09' } };
+  const entries = [
+    e('2026-09-05', 'food', 50000),     // Sep leaves 10000
+    e('2026-09-06', 'clothing', 90000), // sinking: not everyday
+    e('2026-10-05', 'food', 55000),     // Oct: 60000 + 10000 - 55000 = 15000
+    e('2026-11-05', 'hobby', 80000),    // Nov: 60000 + 15000 - 80000 < 0 → 0
+  ];
+  const args = (month) => ({ budget, categories: cats, entries, month });
+  assert.equal(carryIn(args('2026-09')), 0, 'the first counted month receives nothing');
+  assert.equal(carryIn(args('2026-10')), 10000);
+  assert.equal(everydayBudget(args('2026-11')), 75000);
+  assert.equal(carryIn(args('2026-12')), 0, 'no debt after going over');
+  assert.equal(everydayBudget(args('2027-01')), 120000, 'Dec had no spending: 60000 carried');
+});
+
+test('carry-over works the same with budgets by category, and one category carry does not double it', () => {
+  const budget = { by: 'category', standard: { food: 30000, hobby: 10000 }, startMonth: '2026-09', carry: { on: true, from: '2026-10' } };
+  const entries = [e('2026-10-05', 'food', 25000), e('2026-10-06', 'hobby', 4000)]; // 11000 left
+  const s = todaySummary({ budget, categories: cats, entries, today: '2026-11-01' });
+  assert.equal(s.budget, 51000);
 });

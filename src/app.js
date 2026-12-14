@@ -2,7 +2,7 @@
 import * as db from './db.js';
 import { STARTER_CATEGORIES, FIXED_CATEGORIES, BUILTIN_ORDER, DEFAULT_ICONS, FALLBACK_ICON, SCHEMA_VERSION } from './model.js';
 import { decodeExpenseBook, importExpenseBook } from './import/expensebook.js';
-import { monthOf, isoDate, addMonths, budgetFor, carryInto, spentByCategory, todaySummary, tagTotals, growShare } from './budget.js';
+import { monthOf, isoDate, addMonths, budgetFor, carryInto, carryIn, everydayBase, spentByCategory, todaySummary, tagTotals, growShare } from './budget.js';
 import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from './recurring.js';
 import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
 import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.18.0';
+const VERSION = '0.19.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -549,6 +549,25 @@ function viewBudget() {
   return month ? viewBudgetMonth(month) : viewBudgetStandard();
 }
 
+/** The carry-over switch under everyday spending, with what it adds this month. */
+function carryRow() {
+  const on = !!state.budget.carry?.on;
+  const args = { budget: state.budget, categories: state.categories, entries: state.entries, month: monthOf(new Date()) };
+  const add = on ? carryIn(args) : 0;
+  const note = !on
+    ? L('ふだんの出費が予算より少なかった月は、残りを翌月の予算に足します。使いすぎた月は、繰り越しがゼロに戻ります。', 'When a month’s everyday spending stays under budget, what’s left is added to next month. A month that goes over starts again from zero.')
+    : add > 0
+      ? L(`先月までの残り <b>${yen(add)}</b> を足して、今月のふだんの予算は <b>${yen(everydayBase(args) + add)}</b> です。`, `<b>${yen(add)}</b> left over is added, so this month’s everyday budget is <b>${yen(everydayBase(args) + add)}</b>.`)
+      : L('先月からの繰り越しはありません。今月余った分は、来月の予算に足されます。', 'Nothing carried over from last month. What’s left this month will be added to next month.');
+  return `<section class="group" style="margin-top:12px">
+      <button class="row plain" role="switch" aria-checked="${on}" data-action="budget-carry">
+        <span class="main"><span class="title">${L('余った分を翌月に繰り越す', 'Carry leftovers into next month')}</span></span>
+        <span class="switch" aria-hidden="true"></span>
+      </button>
+    </section>
+    <p class="note">${note}</p>`;
+}
+
 function viewBudgetStandard() {
   const by = budgetBy();
   const live = state.categories.filter((c) => !c.archived);
@@ -583,6 +602,8 @@ function viewBudgetStandard() {
     <section class="group">${everyday}</section>`
     : `<section class="group">${everyday}</section>
     <p class="note">${L('カテゴリごとの金額の合計から「今日使える」を計算します。', '“Left for today” is worked out from the total of these amounts.')}</p>`}
+
+    ${carryRow()}
 
     ${sinking ? `<div class="section-head"><span>${CAT_KIND_LABEL.sinking}</span></div>
     <section class="group">${sinking}</section>
@@ -1580,6 +1601,11 @@ document.addEventListener('click', async (ev) => {
     state.budget.startMonth ??= monthOf(new Date());
     await saveBudget(); render();
     if (state.budget.by === 'total' && !state.budget.simple) $('#b-simple')?.focus();
+  }
+  else if (a === 'budget-carry') {
+    // Counting starts with last month, so its leftover shows up as soon as the switch is on.
+    state.budget.carry = state.budget.carry?.on ? { on: false } : { on: true, from: addMonths(monthOf(new Date()), -1) };
+    await saveBudget(); render();
   }
   else if (a === 'budget-month') { state.budgetMonth = addMonths(state.budgetMonth, Number(el.dataset.step)); render(); }
   else if (a === 'budget-reset-month') {
