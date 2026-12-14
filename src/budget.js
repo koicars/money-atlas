@@ -1,8 +1,8 @@
 // Budget math. Pure functions over plain data, so they are easy to test.
 //
-// Only 'variable' categories feed the daily allowance. 'sinking' categories (clothes,
-// travel, car…) are funds you save into and spend from in lumps, so a big purchase
-// there never wrecks the month's daily number.
+// Only 'variable' categories feed the daily allowance. 'sinking' categories are the ones whose
+// switch 「余った分を積み立てる」 is on (clothes, travel…): funds you save into and spend from in
+// lumps, so a big purchase there never wrecks the month's daily number.
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -45,18 +45,42 @@ export function spentByCategory(entries, month) {
 }
 
 /**
- * What rolls into `month` for one category, following its carry-over rule from the
- * month budgeting started (`budget.startMonth`). Before that month nothing carries.
- * Used for sinking funds; everyday leftovers carry as one sum through `carryIn`.
+ * What rolls into `month` for one category, following its carry-over rule. A fund counts from
+ * the month its switch was turned on (`category.fundFrom`), so turning it on never pulls in old
+ * purchases; older data without one counts from the month budgeting started (`budget.startMonth`).
+ * Used for funds; everyday leftovers carry as one sum through `carryIn`.
  */
 export function carryInto(budget, category, entries, month) {
-  if (category.carryover === 'reset' || !budget.startMonth || month <= budget.startMonth) return 0;
+  const from = category.fundFrom ?? budget.startMonth;
+  if (category.carryover === 'reset' || !from || month <= from) return 0;
   let carry = 0;
-  for (let m = budget.startMonth; m < month; m = addMonths(m, 1)) {
+  for (let m = from; m < month; m = addMonths(m, 1)) {
     const left = carry + budgetFor(budget, category.id, m) - (spentByCategory(entries, m)[category.id] ?? 0);
     carry = category.carryover === 'surplus' ? Math.max(0, left) : left;
   }
   return carry;
+}
+
+/**
+ * Where a fund stands in `month`: what was carried in, plus this month's amount, minus this month's
+ * spending. It may go below zero (bought before it was full) and fills up again month by month.
+ * A fund that was never given an amount nor switched on here (`fundFrom`) has no balance to show.
+ * @returns {{ monthly:number, balance:number, shown:boolean, goal:{name:string, amount:number}|null, progress:number, monthsToGoal:number|null }}
+ */
+export function fundStatus({ budget, category, entries, month }) {
+  const monthly = budgetFor(budget, category.id, month);
+  const spent = spentByCategory(entries, month)[category.id] ?? 0;
+  const balance = carryInto(budget, { ...category, carryover: 'both' }, entries, month) + monthly - spent;
+  const goal = category.goal?.amount > 0 ? category.goal : null;
+  const reached = goal ? balance >= goal.amount : false;
+  return {
+    monthly,
+    balance,
+    shown: monthly > 0 || !!category.fundFrom,
+    goal,
+    progress: goal ? Math.min(1, Math.max(0, balance / goal.amount)) : 0,
+    monthsToGoal: goal && !reached && monthly > 0 ? Math.ceil((goal.amount - balance) / monthly) : null,
+  };
 }
 
 /** Everyday categories: the ones that feed "Left for today". */

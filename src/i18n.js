@@ -1,5 +1,5 @@
 // Two languages, Japanese and English. Each piece of text is written in both at the place it is
-// used — L('今日使える', 'Left today') — so a change to the wording changes both together.
+// used — L('今日の残り', 'Left today') — so a change to the wording changes both together.
 
 let lang = 'ja';
 

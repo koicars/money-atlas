@@ -39,7 +39,10 @@ export const CARRYOVER = /** @type {const} */ ([
  * @typedef {Object} Category
  * @property {string} id
  * @property {string} name          Display name
- * @property {'variable'|'sinking'|'fixed'} kind  'fixed' = paid by recurring items; never in the daily allowance
+ * @property {'variable'|'sinking'|'fixed'} kind  'sinking' = its switch 「余った分を積み立てる」 is on (a fund, outside
+ *                                  the daily allowance); 'fixed' = paid by recurring items; never in the daily allowance
+ * @property {string} [fundFrom]    'YYYY-MM' the fund counts from: the month its switch was turned on
+ * @property {{name:string, amount:number}|null} [goal]  What the fund is for (optional)
  * @property {'reset'|'surplus'|'both'} carryover
  * @property {Tag} defaultTag       Pre-selected when recording
  * @property {string} icon           Key of a line icon in src/icons.js

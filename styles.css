@@ -133,7 +133,16 @@ a { color: var(--brand-ink); }
 .cat-name .title { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-name .sub { font-size: 12px; color: var(--ink-soft); }
 .add-row .title { color: var(--brand-ink); }
+/* A fund on the budget page: name, where it stands, and a bar toward its goal. */
+.fund-row { flex-wrap: wrap; row-gap: 0; padding-bottom: 10px; }
+.fund-detail { flex-basis: 100%; display: flex; flex-direction: column; align-items: stretch; margin-top: -4px; padding: 0 0 0 34px; border: none; background: none; text-align: left; font: inherit; color: inherit; }
+.fund-detail .sub { display: block; white-space: normal; font-size: 12px; line-height: 1.4; color: var(--ink-soft); }
+.fund-detail .sub.tag-waste { color: var(--waste); }
+.fund-bar { display: block; width: 100%; height: 6px; margin-top: 5px; border-radius: 3px; overflow: hidden; background: var(--hairline); }
+.fund-bar i { display: block; height: 100%; background: var(--grow); }
 .icon-preview { display: flex; justify-content: center; padding: 10px 0 14px; color: var(--brand-ink); }
+/* Short screens (iPhone SE): a smaller preview keeps 削除 in view without scrolling. */
+@media (max-height: 600px) { .icon-preview { padding: 0 0 6px; } .icon-preview svg { width: 30px; height: 30px; } }
 .icon-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; padding: 8px 0 4px; }
 .icon-grid button { aspect-ratio: 1; border: none; border-radius: 10px; background: var(--surface); padding: 0; display: flex; align-items: center; justify-content: center; color: var(--ink); }
 .icon-grid button[aria-pressed="true"] { background: var(--brand-soft); box-shadow: inset 0 0 0 2px var(--brand); color: var(--brand-ink); }

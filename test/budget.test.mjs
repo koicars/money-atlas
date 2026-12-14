@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare, everydayBudget, carryIn } from '../src/budget.js';
+import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare, everydayBudget, carryIn, fundStatus } from '../src/budget.js';
 
 const cats = [
   { id: 'food', kind: 'variable', carryover: 'reset' },
@@ -136,4 +136,44 @@ test('carry-over works the same with budgets by category, and one category carry
   const entries = [e('2026-10-05', 'food', 25000), e('2026-10-06', 'hobby', 4000)]; // 11000 left
   const s = todaySummary({ budget, categories: cats, entries, today: '2026-11-01' });
   assert.equal(s.budget, 51000);
+});
+
+test('a fund counts from the month its switch was turned on, not from old purchases', () => {
+  // Budgeting began in May, when a ¥117,000 coat was bought; the fund was switched on in December.
+  const budget = { startMonth: '2026-05', standard: { clothing: 12000 } };
+  const fund = { id: 'clothing', kind: 'sinking', carryover: 'both', fundFrom: '2026-12' };
+  const entries = [e('2026-05-20', 'clothing', 117000), e('2026-12-03', 'clothing', 4000)];
+  assert.equal(carryInto(budget, fund, entries, '2026-12'), 0);
+  const dec = fundStatus({ budget, category: fund, entries, month: '2026-12' });
+  assert.equal(dec.balance, 8000);
+  assert.equal(dec.shown, true);
+  // Nothing spent in January: 8,000 carried + 12,000.
+  assert.equal(fundStatus({ budget, category: fund, entries, month: '2027-01' }).balance, 20000);
+  // Older data without fundFrom still counts from startMonth.
+  assert.equal(carryInto(budget, { ...fund, fundFrom: undefined }, entries, '2026-06'), 12000 - 117000);
+});
+
+test('a fund may go below zero and fills up again; the goal shows months to go', () => {
+  const budget = { startMonth: '2026-01', standard: { clothing: 10000 } };
+  const fund = { id: 'clothing', kind: 'sinking', carryover: 'both', fundFrom: '2026-10', goal: { name: 'コート', amount: 120000 } };
+  const entries = [e('2026-10-05', 'clothing', 30000)];
+  const oct = fundStatus({ budget, category: fund, entries, month: '2026-10' });
+  assert.equal(oct.balance, -20000);
+  assert.equal(oct.progress, 0);
+  assert.equal(oct.monthsToGoal, 14); // (120,000 + 20,000) / 10,000
+  const dec = fundStatus({ budget, category: fund, entries, month: '2026-12' });
+  assert.equal(dec.balance, 0);
+  assert.equal(dec.monthsToGoal, 12);
+  const full = fundStatus({ budget: { ...budget, standard: { clothing: 200000 } }, category: fund, entries: [], month: '2026-10' });
+  assert.equal(full.progress, 1);
+  assert.equal(full.monthsToGoal, null, 'reached');
+});
+
+test('a ¥0 fund that was never switched on here has no balance to show', () => {
+  const budget = { startMonth: '2026-01', standard: {} };
+  const travel = { id: 'travel', kind: 'sinking', carryover: 'both' };
+  const s = fundStatus({ budget, category: travel, entries: [e('2026-03-01', 'travel', 50000)], month: '2026-03' });
+  assert.equal(s.shown, false);
+  assert.equal(s.goal, null);
+  assert.equal(s.monthsToGoal, null);
 });
