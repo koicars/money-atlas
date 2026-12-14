@@ -494,7 +494,10 @@ a { color: var(--brand-ink); }
 .home-tile .t-sub.link { color: var(--brand-ink); font-weight: 600; }
 .home-tiles + .group, .home-tiles + .section-head { margin-top: 8px; }
 /* This month's balance and the per-day amount, side by side at the same size. */
-.home-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* One card, split in two by a thin line. */
+.home-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--radius-lg); background: var(--surface); }
+.home-pair .home-tile { background: none; }
+.home-pair .home-tile + .home-tile { background: linear-gradient(var(--hairline), var(--hairline)) left center / 1px 64% no-repeat; border-radius: 0; }
 .home-pair .home-tile .t-value { font-size: 28px; }
 .home-pair .t-sub.over { color: var(--waste); }
 .renewal { margin-top: 8px; }
