@@ -70,3 +70,12 @@ test('breakdown leaves everyday budgets out while one overall amount is used', (
   assert.equal(rows[0].limit, 0);
   assert.equal(rows[0].over, false);
 });
+
+test('a saving-up category with nothing set aside has no fund, so no negative balance', () => {
+  const cats = [{ id: 'travel', kind: 'sinking', carryover: 'both' }];
+  const budget = { by: 'total', simple: 60000, standard: {}, overrides: {}, startMonth: '2026-10' };
+  const entries = [{ date: '2026-10-05', categoryId: 'travel', amount: 30000 }, { date: '2026-12-02', categoryId: 'travel', amount: 5000 }];
+  assert.equal(breakdown(entries, cats, budget, '2026-12')[0].limit, 0);
+  const funded = { ...budget, standard: { travel: 10000 } };
+  assert.equal(breakdown(entries, cats, funded, '2026-12')[0].limit, 10000 + (10000 - 30000) + 10000);
+});

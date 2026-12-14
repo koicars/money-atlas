@@ -72,8 +72,10 @@ export function breakdown(entries, categories, budget, month) {
     .filter((c) => spent[c.id] || (!c.archived && counts(c) && budgetFor(budget, c.id, month)))
     .map((c) => {
       const amount = spent[c.id] ?? 0;
-      // Everyday leftovers carry over as one sum (budget.carry), so only sinking funds carry here.
-      const limit = counts(c) ? budgetFor(budget, c.id, month) + (c.kind === 'sinking' ? carryInto(budget, c, entries, month) : 0) : 0;
+      // Everyday leftovers carry over as one sum (budget.carry), so only sinking funds carry here,
+      // and only while something is set aside each month: with nothing set aside there is no fund.
+      const set = budgetFor(budget, c.id, month);
+      const limit = !counts(c) ? 0 : c.kind === 'sinking' ? (set > 0 ? set + carryInto(budget, c, entries, month) : 0) : set;
       return { category: c, amount, share: total ? amount / total : 0, limit, over: limit > 0 && amount > limit };
     })
     .sort((a, b) => b.amount - a.amount);
