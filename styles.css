@@ -594,3 +594,21 @@ a { color: var(--brand-ink); }
 .tag-hint { margin: 6px 4px 0; font-size: 12px; line-height: 1.5; }
 .tag-hint.tag-need { color: var(--ink-soft); }
 @media (max-width: 360px) { .wl-body h1 { font-size: 22px; } .wl-tags div { grid-template-columns: 64px 1fr; font-size: 14px; } }
+/* ---------- swipe a record left to delete it (as in Mail) ---------- */
+/* The row stays put; its contents slide, and the red action grows from the right edge. */
+.row.swipe { --dx: 0px; touch-action: pan-y; }
+.row.swipe > * { transform: translateX(var(--dx)); transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+.row.swipe::after {
+  content: attr(data-del); position: absolute; top: 0; bottom: 0; right: 0; width: calc(-1 * var(--dx)); overflow: hidden;
+  display: flex; align-items: center; justify-content: center; white-space: nowrap;
+  background: var(--waste-fill); color: #fff; font-size: 15px; font-weight: 600;
+  transition: width .25s cubic-bezier(.2, .8, .2, 1);
+}
+.row.swipe.dragging > *, .row.swipe.dragging::after { transition: none; }
+.row.swipe.gone { overflow: hidden; transition: height .2s ease, min-height .2s ease, padding .2s ease; }
+/* ---------- swipe from the left edge to go back ---------- */
+.peek { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
+.peek > .app { transform: translateX(-30%); }
+.peek-dim { position: absolute; inset: 0; background: #000; opacity: .12; }
+#main.edge-drag { position: relative; z-index: 1; min-height: 100lvh; background: var(--bg); box-shadow: -8px 0 24px rgba(0, 0, 0, .14); will-change: transform; }
+.chev.open svg { transform: rotate(180deg); }

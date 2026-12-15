@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.22.0';
+const VERSION = '0.23.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -338,7 +338,7 @@ function entryRow(e) {
   const name = catName(e.categoryId);
   // The icon tile carries the tag: NEED is the usual case, so only GROW and WASTE are coloured.
   const tag = e.tag === 'grow' || e.tag === 'waste' ? e.tag : '';
-  return `<button class="row entry-row" data-action="edit" data-id="${esc(e.id)}">
+  return `<button class="row entry-row swipe" data-action="edit" data-id="${esc(e.id)}" data-del="${L('削除', 'Delete')}">
     <span class="tile-icon${tag ? ' ' + tag : ''}" ${tag ? `role="img" aria-label="${TAG_LABEL[tag]}"` : 'aria-hidden="true"'}>${iconSvg(catIcon(e.categoryId), 18)}</span>
     <span class="main stack"><span class="title">${esc(e.memo || name)}</span>${e.memo ? `<span class="sub">${esc(name)}</span>` : ''}</span>
     <span class="amount">${yen(e.amount)}</span>
@@ -760,9 +760,9 @@ function viewHelp() {
     <p class="help-lead">${L('Money Atlas は、使ったお金を記録して、ムダを減らし、自分を育てることにお金を回すためのアプリです。', 'Money Atlas helps you record what you spend, cut waste, and put more of your money into growing yourself.')}</p>
     ${part(L('記録する', 'Recording'), L(`<p>下の ＋ を押して、金額とカテゴリを選んで保存します。キーパッドは電卓にもなります（＋ − × ÷）。</p>
       <p>よく使う組み合わせ（ランチ ¥580 など）は、金額を打つと候補に出るので、ワンタップで記録できます。いらない候補は、左の鉛筆を押すか候補を長押しして、× で外せます（記録は消えません）。</p>
-      <p>入力画面は、下にスワイプすると閉じます。記録は一覧で押すと直せます。</p>`, `<p>Tap ＋ below, enter the amount, pick a category and save. The keypad works as a calculator too (＋ − × ÷).</p>
+      <p>入力画面は、下にスワイプすると閉じます。記録は一覧で押すと直せて、左にスワイプすると削除できます（すぐなら「元に戻す」で戻せます）。</p>`, `<p>Tap ＋ below, enter the amount, pick a category and save. The keypad works as a calculator too (＋ − × ÷).</p>
       <p>Things you often buy (lunch ¥580, say) show up as suggestions once you type an amount, so one tap records them. To remove a suggestion, tap the pencil on the left or press and hold it, then tap × (your records stay).</p>
-      <p>Swipe the record screen down to close it. Tap a record in the list to change it.</p>`))}
+      <p>Swipe the record screen down to close it. Tap a record in the list to change it, or swipe it left to delete it (tap Undo right after if you didn’t mean to).</p>`))}
     ${part(L('タグ', 'Tags'), L(`<p><b class="tag-need">NEED</b>　暮らしに必要なもの。</p>
       <p><b class="tag-grow">GROW</b>　自分を育てるもの（本、講座、学びの道具など）。自己投資です。</p>
       <p><b class="tag-waste">WASTE</b>　あとから見てムダだったもの。正直に付けるほど、次に減らせます。</p>
@@ -876,9 +876,10 @@ function applyLang() {
   document.querySelector('.tabbar .add')?.setAttribute('aria-label', L('支出を記録する', 'Record spending'));
 }
 
+const viewFor = () => (state.tab === 'report' ? viewReport() : state.tab === 'settings' ? viewSettings() : state.tab === 'recurring' ? viewRecurring() : viewToday());
 function render() {
   const main = $('#main');
-  main.innerHTML = state.tab === 'report' ? viewReport() : state.tab === 'settings' ? viewSettings() : state.tab === 'recurring' ? viewRecurring() : viewToday();
+  main.innerHTML = viewFor();
   for (const b of document.querySelectorAll('.tabbar button')) b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false');
   const settingsTab = document.querySelector('.tabbar [data-tab=settings]');
   settingsTab?.classList.toggle('has-dot', needsBackup());
@@ -1201,9 +1202,14 @@ async function makeRecurring() {
 
 async function deleteEntry() {
   const removed = sheet.entry;
+  closeSheet();
+  await removeEntry(removed);
+}
+/** Delete one record, with 元に戻す for a few seconds (from the record sheet, or a swipe on the list). */
+async function removeEntry(removed) {
   state.entries = state.entries.filter((e) => e.id !== removed.id);
   await db.remove('entries', removed.id);
-  closeSheet(); render();
+  render();
   toast(L('削除しました', 'Deleted'), { label: L('元に戻す', 'Undo'), run: async () => {
     state.entries.push(removed); sortEntries(); await db.put('entries', removed); render();
   } });
@@ -1285,7 +1291,7 @@ let rsheet = null; // a draft recurring item being edited, plus { isNew, origina
 
 function openRecurringSheet(item, draft = null) {
   const base = item ?? {
-    name: '', amount: 0, cycle: 'monthly', nextDate: '', categoryId: 'subscriptions',
+    name: '', amount: 0, cycle: 'monthly', nextDate: today(), categoryId: 'subscriptions',
     tag: 'need', kind: 'subscription', remindDaysBefore: 3, active: true, ...draft,
   };
   rsheet = { ...base, amountText: base.amount ? String(base.amount) : '', isNew: !item };
@@ -1296,6 +1302,14 @@ function openRecurringSheet(item, draft = null) {
   markOpened();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
+}
+
+/** "サブスク · NEED · 3日前にお知らせ": what 詳細 holds, while it is closed. */
+function recurringSummary(r) {
+  if (r.kind === 'savings') return KIND_LABEL.savings;
+  const c = catById(r.categoryId);
+  const remind = r.remindDaysBefore ? L(r.remindDaysBefore === 1 ? '前日にお知らせ' : `${r.remindDaysBefore}日前にお知らせ`, `Reminder ${r.remindDaysBefore === 1 ? '1 day' : `${r.remindDaysBefore} days`} before`) : '';
+  return [...new Set([KIND_LABEL[r.kind], c ? cname(c) : '', TAG_LABEL[r.tag], remind].filter(Boolean))].join(' · ');
 }
 
 function recurringMarkup() {
@@ -1317,22 +1331,29 @@ function recurringMarkup() {
         <div class="field-row"><label for="r-amount">${L('金額', 'Amount')}</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
         <div class="field-row"><label for="r-date">${r.isNew ? L('初回の支払日', 'First payment') : L('次の支払日', 'Next payment')}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
       </section>
-      ${r.isNew ? '' : `
-      <section class="group" style="margin-top:12px">
-        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? L('休止する', 'Pause') : L('再開する', 'Resume')}</span><span class="sub">${r.active ? L('使わない月や解約したとき。過去の記録は残ります', 'For months you don’t use it, or after cancelling. Past records stay.') : resumeNote(r)}</span></span></button>
-        ${r.kind === 'savings' ? '' : `<button class="row plain" data-action="r-ics"><span class="main stack"><span class="title" style="color:var(--brand-ink)">${L('カレンダーに追加', 'Add to Calendar')}</span><span class="sub">${L('更新前に iPhone のカレンダーから通知が届きます', 'Your iPhone Calendar reminds you before it renews')}</span></span></button>`}
-      </section>`}
-      <div class="section-head" style="padding-left:4px"><span>${L('種類', 'Type')}</span></div>
-      ${seg('r-kind', r.kind, [['fixed', KIND_LABEL.fixed], ['subscription', KIND_LABEL.subscription], ['savings', KIND_LABEL.savings]])}
       <div class="section-head" style="padding-left:4px"><span>${L('くり返し', 'Repeats')}</span></div>
       ${seg('r-cycle', r.cycle, [['monthly', L('毎月', 'Monthly')], ['yearly', L('毎年', 'Yearly')]])}
+      <section class="group" style="margin-top:16px">
+        <button class="row plain" data-action="r-more" aria-expanded="${!!r.more}">
+          <span class="main stack"><span class="title">${L('詳細', 'Details')}</span>${r.more ? '' : `<span class="sub">${esc(recurringSummary(r))}</span>`}</span>
+          <span class="chev${r.more ? ' open' : ''}" aria-hidden="true">${ICON.down}</span>
+        </button>
+      </section>
+      ${r.more ? `
+      <div class="section-head" style="padding-left:4px"><span>${L('種類', 'Type')}</span></div>
+      ${seg('r-kind', r.kind, [['fixed', KIND_LABEL.fixed], ['subscription', KIND_LABEL.subscription], ['savings', KIND_LABEL.savings]])}
       ${r.kind === 'savings' ? `<p class="note" style="padding-left:4px">${L('先取り貯蓄は支出として記録しません。毎月いくら未来に回しているかを見えるようにするためのものです。', 'Savings aren’t recorded as spending. They show how much you put toward the future each month.')}</p>` : `
       <div class="section-head" style="padding-left:4px"><span>${L('カテゴリ', 'Category')}</span></div>
       <div class="chips" style="padding-top:0">${cats.map((c) => `<button class="chip" data-action="r-cat" data-cat="${esc(c.id)}" aria-pressed="${r.categoryId === c.id}">${iconSvg(c.icon, 16)}${esc(cname(c))}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>${L('タグ', 'Tag')}</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="r-tag" data-v="${t}" aria-pressed="${r.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>${L('更新前のお知らせ（アプリ内）', 'Reminder before renewal (in the app)')}</span></div>
-      ${seg('r-remind', r.remindDaysBefore ?? 'none', [['none', L('なし', 'None')], ['1', L('前日', '1 day')], ['3', L('3日前', '3 days')], ['7', L('7日前', '7 days')]])}`}
+      ${seg('r-remind', r.remindDaysBefore ?? 'none', [['none', L('なし', 'None')], ['1', L('前日', '1 day')], ['3', L('3日前', '3 days')], ['7', L('7日前', '7 days')]])}`}` : ''}
+      ${r.isNew ? '' : `
+      <section class="group" style="margin-top:12px">
+        <button class="row plain" data-action="r-toggle"><span class="main stack"><span class="title">${r.active ? L('休止する', 'Pause') : L('再開する', 'Resume')}</span><span class="sub">${r.active ? L('使わない月や解約したとき。過去の記録は残ります', 'For months you don’t use it, or after cancelling. Past records stay.') : resumeNote(r)}</span></span></button>
+        ${r.kind === 'savings' ? '' : `<button class="row plain" data-action="r-ics"><span class="main stack"><span class="title" style="color:var(--brand-ink)">${L('カレンダーに追加', 'Add to Calendar')}</span><span class="sub">${L('更新前に iPhone のカレンダーから通知が届きます', 'Your iPhone Calendar reminds you before it renews')}</span></span></button>`}
+      </section>`}
     </div>`;
 }
 
@@ -1677,6 +1698,18 @@ document.addEventListener('contextmenu', (ev) => { if (ev.target.closest('#sheet
 
 document.addEventListener('click', async (ev) => {
   if (held) { held = false; ev.preventDefault(); return; } // the click that ends a long press
+  // A tap while a swiped record shows 削除: on 削除 it deletes, anywhere else in the list it only closes it.
+  if (swallowClick) { swallowClick = false; ev.preventDefault(); return; }
+  if (openRow && !openRow.isConnected) openRow = null;
+  if (openRow) {
+    const r = openRow;
+    if (ev.target.closest('.swipe') === r) {
+      ev.preventDefault();
+      if (ev.clientX >= r.getBoundingClientRect().right - SWIPE_OPEN) swipeDelete(r); else closeRow(r);
+      return;
+    }
+    closeRow(r);
+  }
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
@@ -1747,6 +1780,7 @@ document.addEventListener('click', async (ev) => {
     await saveSettings(); render();
   }
   else if (a === 'r-kind') { rsheet.kind = el.dataset.v; if (rsheet.kind === 'fixed' && rsheet.remindDaysBefore === 3) rsheet.remindDaysBefore = null; refreshRecurringSheet(); }
+  else if (a === 'r-more') { rsheet.more = !rsheet.more; refreshRecurringSheet(); }
   else if (a === 'r-cycle') { rsheet.cycle = el.dataset.v; refreshRecurringSheet(); }
   else if (a === 'r-cat') { rsheet.categoryId = el.dataset.cat; refreshRecurringSheet(); }
   else if (a === 'r-tag') { rsheet.tag = el.dataset.v; refreshRecurringSheet(); }
@@ -1823,6 +1857,123 @@ $('#backdrop').addEventListener('click', dismissSheet);
   };
   el.addEventListener('touchend', end);
   el.addEventListener('touchcancel', (ev) => { dy = 0; end(ev); });
+})();
+
+// Swipe a record to the left, as in Mail: a short swipe shows 削除, a long one deletes at once.
+// Swipe from the left edge of the screen to go back one screen, as in any iPhone app.
+const SWIPE_OPEN = 88, EDGE = 24;
+let openRow = null, swallowClick = false;
+function closeRow(row = openRow) {
+  if (!row) return;
+  row.style.setProperty('--dx', '0px');
+  if (row === openRow) openRow = null;
+}
+async function swipeDelete(row) {
+  if (row === openRow) openRow = null;
+  const e = state.entries.find((x) => x.id === row.dataset.id);
+  if (!e) return;
+  row.style.setProperty('--dx', `-${row.offsetWidth}px`);
+  await new Promise((ok) => setTimeout(ok, 180));
+  // Fold the row away, so the list closes up before it is drawn again.
+  row.style.height = `${row.offsetHeight}px`;
+  row.classList.add('gone');
+  void row.offsetHeight;
+  row.style.height = row.style.minHeight = '0'; row.style.paddingTop = row.style.paddingBottom = '0';
+  await new Promise((ok) => setTimeout(ok, 200));
+  await removeEntry(e);
+}
+/** One step back from a sub-screen, or null on a main screen. */
+function backStep() {
+  if (!$('#sheet').hidden || $('#welcome')) return null;
+  if (state.tab === 'today' && state.homeView === 'records') return () => { state.homeView = 'main'; };
+  if (state.tab === 'settings' && state.settingsView === 'budget' && state.budgetMode === 'month') return () => { state.budgetMode = 'standard'; };
+  if (state.tab === 'settings' && state.settingsView !== 'main') return () => { state.settingsView = 'main'; state.budgetMode = 'standard'; };
+  return null;
+}
+(() => {
+  let mode = null; // 'row?' | 'row' | 'edge?' | 'edge'
+  let x0 = 0, y0 = 0, dx = 0, base = 0, row = null, step = null, peek = null, trail = [];
+  const main = $('#main');
+  const speed = () => { const [t1, a] = trail[0] ?? [0, 0], [t2, b] = trail.at(-1) ?? [1, 0]; return (b - a) / Math.max(1, t2 - t1); };
+
+  // The screen being returned to waits underneath, a little to the left and dimmed, as on iOS.
+  const startEdge = () => {
+    mode = 'edge';
+    const saved = { homeView: state.homeView, settingsView: state.settingsView, budgetMode: state.budgetMode };
+    step(); const html = viewFor(); Object.assign(state, saved);
+    peek = document.createElement('div');
+    peek.className = 'peek'; peek.setAttribute('aria-hidden', 'true');
+    peek.innerHTML = `<div class="app">${html}</div><i class="peek-dim"></i>`;
+    document.body.prepend(peek);
+    main.classList.add('edge-drag');
+  };
+  const moveEdge = (d, animate = false) => {
+    const p = Math.min(1, d / innerWidth), ease = animate ? 'transform .25s cubic-bezier(.2,.8,.2,1)' : 'none';
+    main.style.transition = peek.firstChild.style.transition = ease;
+    peek.lastChild.style.transition = animate ? 'opacity .25s' : 'none';
+    main.style.transform = `translateX(${d}px)`;
+    peek.firstChild.style.transform = `translateX(${-30 * (1 - p)}%)`;
+    peek.lastChild.style.opacity = String(0.12 * (1 - p));
+  };
+  const endEdge = (go) => {
+    moveEdge(go ? innerWidth : 0, true);
+    const back = step, shade = peek;
+    setTimeout(() => {
+      shade.remove();
+      main.classList.remove('edge-drag'); main.style.transition = main.style.transform = '';
+      if (go) { back(); render(); scrollTo(0, 0); }
+    }, 250);
+    peek = null;
+  };
+
+  document.addEventListener('touchstart', (ev) => {
+    mode = null; swallowClick = false;
+    if (ev.touches.length !== 1 || peek) return;
+    const t = ev.touches[0];
+    x0 = t.clientX; y0 = t.clientY; dx = 0; trail = [];
+    if (ev.target.closest('#sheet, #welcome, .tabbar, .toast')) return;
+    step = x0 <= EDGE ? backStep() : null;
+    if (step) { closeRow(); mode = 'edge?'; return; }
+    row = ev.target.closest('#main .swipe');
+    if (openRow && openRow !== row) { closeRow(); swallowClick = true; }
+    if (row) { mode = 'row?'; base = row === openRow ? -SWIPE_OPEN : 0; }
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (ev) => {
+    if (!mode) return;
+    const t = ev.touches[0], x = t.clientX - x0, y = t.clientY - y0;
+    if (mode === 'edge?') {
+      // Decided on the first real move, before the page starts to scroll.
+      if (Math.abs(x) < 3 && Math.abs(y) < 3) return;
+      if (x > 0 && x >= Math.abs(y)) startEdge(); else { mode = null; return; }
+    } else if (mode === 'row?') {
+      if (Math.abs(x) < 8 && Math.abs(y) < 8) return;
+      if (Math.abs(x) <= Math.abs(y) || (x > 0 && !base)) { mode = null; return; } // scrolling, or a swipe right on a closed row
+      mode = 'row'; row.classList.add('dragging');
+    }
+    if (ev.cancelable) ev.preventDefault();
+    trail.push([ev.timeStamp, x]); while (trail.length > 2 && ev.timeStamp - trail[0][0] > 100) trail.shift();
+    if (mode === 'row') {
+      const d = base + x;
+      dx = d > 0 ? d / 4 : d; // a little give past closed
+      row.style.setProperty('--dx', `${Math.round(dx)}px`);
+    } else { dx = Math.max(0, x); moveEdge(dx); }
+  }, { passive: false });
+
+  const end = (cancelled) => {
+    const m = mode; mode = null;
+    if (m === 'row') {
+      row.classList.remove('dragging');
+      swallowClick = true; // whatever click the browser makes of the swipe
+      setTimeout(() => { swallowClick = false; }, 400);
+      const v = speed(), w = row.offsetWidth;
+      if (!cancelled && (dx < -w * 0.6 || (v < -1.2 && dx < -SWIPE_OPEN))) swipeDelete(row);
+      else if (!cancelled && v < 0.4 && (dx < -SWIPE_OPEN / 2 || v < -0.4)) { row.style.setProperty('--dx', `-${SWIPE_OPEN}px`); openRow = row; }
+      else closeRow(row);
+    } else if (m === 'edge') endEdge(!cancelled && (dx > innerWidth * 0.35 || (speed() > 0.5 && dx > 30)));
+  };
+  document.addEventListener('touchend', () => end(false));
+  document.addEventListener('touchcancel', () => end(true));
 })();
 
 document.addEventListener('input', (ev) => {
