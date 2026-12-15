@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.23.1';
+const VERSION = '0.24.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -215,7 +215,7 @@ function viewToday() {
     <button class="home-tile wide home-money" data-action="home-view" data-view="records" aria-label="${esc(L(
       `今月の予算 ${yen(s.budget)}。使った ${yen(s.spent)}、残り ${yen(s.left)}、1日あたり ${yen(perDay)}、${days}。今月の記録を開く`,
       `This month’s budget ${yen(s.budget)}: spent ${yen(s.spent)}, ${yen(s.left)} left, ${yen(perDay)} per day, ${days}. Opens this month’s records`))}">
-      <span class="t-head"><span class="t-label">${L(`今月の予算 ${yenShort(s.budget)}`, `This month’s budget ${yenShort(s.budget)}`)}</span><span class="t-sub">${days}</span></span>
+      <span class="t-head"><span class="t-label">${L('今月の予算', 'This month’s budget')}<span class="amt">${yenShort(s.budget)}</span></span><span class="t-sub">${days}</span></span>
       ${nums(bigYen(s.left))}
       <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i></span>
       <span class="money-foot${over ? ' over' : ''}" aria-hidden="true">${L('1日あたり', 'Per day')} <b>${yen(perDay)}</b></span>
