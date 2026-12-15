@@ -19,6 +19,7 @@
   --grow-fill: #6e9a88;
   --waste: #a9533a;            /* WASTE text, warnings */
   --waste-fill: #b0503a;
+  --delete-fill: #b0503a;      /* swipe-to-delete; the same in dark mode, where the lighter red is too pale behind white text */
 
   --c-need: #c7c7cc; --c-grow: #2e8b62; --c-waste: #c9553b; --c-line: #b08d4f; --c-soft: #ddc79f; --c-fixed: #efe8da;
   --seg-track: #eeeef0; --seg-thumb: #ffffff;
@@ -599,16 +600,18 @@ a { color: var(--brand-ink); }
 .row.swipe { --dx: 0px; touch-action: pan-y; }
 .row.swipe > * { transform: translateX(var(--dx)); transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
 .row.swipe::after {
-  content: attr(data-del); position: absolute; top: 0; bottom: 0; right: 0; width: calc(-1 * var(--dx)); overflow: hidden;
+  /* "/ ''": seen, not read out — VoiceOver would otherwise add 削除 to every record's name */
+  content: attr(data-del); content: attr(data-del) / ''; position: absolute; top: 0; bottom: 0; right: 0; width: calc(-1 * var(--dx)); overflow: hidden;
   display: flex; align-items: center; justify-content: center; white-space: nowrap;
-  background: var(--waste-fill); color: #fff; font-size: 15px; font-weight: 600;
+  background: var(--delete-fill); color: #fff; font-size: 15px; font-weight: 600;
   transition: width .25s cubic-bezier(.2, .8, .2, 1);
 }
 .row.swipe.dragging > *, .row.swipe.dragging::after { transition: none; }
 .row.swipe.gone { overflow: hidden; transition: height .2s ease, min-height .2s ease, padding .2s ease; }
+@media (prefers-reduced-motion: reduce) { .row.swipe > *, .row.swipe::after, .row.swipe.gone { transition: none; } }
 /* ---------- swipe from the left edge to go back ---------- */
 .peek { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); pointer-events: none; }
 .peek > .app { transform: translateX(-30%); }
 .peek-dim { position: absolute; inset: 0; background: #000; opacity: .12; }
-#main.edge-drag { position: relative; z-index: 1; min-height: 100lvh; background: var(--bg); box-shadow: -8px 0 24px rgba(0, 0, 0, .14); will-change: transform; }
+#main.edge-drag { position: relative; z-index: 1; min-height: 100lvh; background: var(--bg); box-shadow: -8px 0 24px rgba(0, 0, 0, .14), -1px 0 0 var(--hairline); will-change: transform; }
 .chev.open svg { transform: rotate(180deg); }

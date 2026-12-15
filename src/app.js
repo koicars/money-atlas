@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.23.0';
+const VERSION = '0.23.1';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -1304,6 +1304,17 @@ function openRecurringSheet(item, draft = null) {
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
 }
 
+/** What the payment date means once saved, so a date left at today is a choice, not a surprise. */
+function recurringDateNote(r) {
+  if (!r.nextDate || r.kind === 'savings' || !r.active) return '';
+  const t = today(), day = dayLabel(r.nextDate, t.slice(0, 4));
+  if (r.nextDate > t) return L(`${day}に自動で記録されます。`, `It’s recorded automatically on ${day}.`);
+  const n = postDue([{ ...r, active: true, anchorDay: Number(r.nextDate.slice(8, 10)) }], new Set(state.entries.map((e) => e.id)), t).entries.length;
+  if (n > 1) return L(`保存すると、${day}から${n}回分の支払いが記録されます。`, `Saving records ${n} payments, from ${day} on.`);
+  return r.nextDate === t ? L('保存すると、今日の支払いとして記録されます。', 'Saving records it as paid today.')
+    : L(`保存すると、${day}の支払いとして記録されます。`, `Saving records it as paid on ${day}.`);
+}
+
 /** "サブスク · NEED · 3日前にお知らせ": what 詳細 holds, while it is closed. */
 function recurringSummary(r) {
   if (r.kind === 'savings') return KIND_LABEL.savings;
@@ -1331,6 +1342,7 @@ function recurringMarkup() {
         <div class="field-row"><label for="r-amount">${L('金額', 'Amount')}</label><input id="r-amount" data-rfield="amountText" inputmode="numeric" pattern="[0-9]*" value="${esc(r.amountText)}" placeholder="¥0"></div>
         <div class="field-row"><label for="r-date">${r.isNew ? L('初回の支払日', 'First payment') : L('次の支払日', 'Next payment')}</label><input id="r-date" type="date" data-rfield="nextDate" value="${esc(r.nextDate)}" min="${r.isNew ? monthOf(today()) + '-01' : ''}"></div>
       </section>
+      <p class="note" id="r-date-note" style="padding-left:4px">${recurringDateNote(r)}</p>
       <div class="section-head" style="padding-left:4px"><span>${L('くり返し', 'Repeats')}</span></div>
       ${seg('r-cycle', r.cycle, [['monthly', L('毎月', 'Monthly')], ['yearly', L('毎年', 'Yearly')]])}
       <section class="group" style="margin-top:16px">
@@ -1862,6 +1874,8 @@ $('#backdrop').addEventListener('click', dismissSheet);
 // Swipe a record to the left, as in Mail: a short swipe shows 削除, a long one deletes at once.
 // Swipe from the left edge of the screen to go back one screen, as in any iPhone app.
 const SWIPE_OPEN = 88, EDGE = 24;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches; // Reduce Motion: no slides, just the result
+const pause = (ms) => new Promise((ok) => setTimeout(ok, calm() ? 0 : ms));
 let openRow = null, swallowClick = false;
 function closeRow(row = openRow) {
   if (!row) return;
@@ -1873,13 +1887,13 @@ async function swipeDelete(row) {
   const e = state.entries.find((x) => x.id === row.dataset.id);
   if (!e) return;
   row.style.setProperty('--dx', `-${row.offsetWidth}px`);
-  await new Promise((ok) => setTimeout(ok, 180));
+  await pause(180);
   // Fold the row away, so the list closes up before it is drawn again.
   row.style.height = `${row.offsetHeight}px`;
   row.classList.add('gone');
   void row.offsetHeight;
   row.style.height = row.style.minHeight = '0'; row.style.paddingTop = row.style.paddingBottom = '0';
-  await new Promise((ok) => setTimeout(ok, 200));
+  await pause(200);
   await removeEntry(e);
 }
 /** One step back from a sub-screen, or null on a main screen. */
@@ -1916,13 +1930,13 @@ function backStep() {
     peek.lastChild.style.opacity = String(0.12 * (1 - p));
   };
   const endEdge = (go) => {
-    moveEdge(go ? innerWidth : 0, true);
+    moveEdge(go ? innerWidth : 0, !calm());
     const back = step, shade = peek;
     setTimeout(() => {
       shade.remove();
       main.classList.remove('edge-drag'); main.style.transition = main.style.transform = '';
       if (go) { back(); render(); scrollTo(0, 0); }
-    }, 250);
+    }, calm() ? 0 : 250);
     peek = null;
   };
 
@@ -2002,6 +2016,7 @@ document.addEventListener('input', (ev) => {
     rsheet[rf] = rf === 'amountText' ? ev.target.value.replace(/[^0-9]/g, '') : ev.target.value;
     if (rf === 'amountText' && ev.target.value !== rsheet.amountText) ev.target.value = rsheet.amountText;
     $('#sheet [data-action="r-save"]').disabled = !(rsheet.name.trim() && Number(rsheet.amountText) > 0 && rsheet.nextDate);
+    if (rf === 'nextDate') $('#r-date-note').textContent = recurringDateNote(rsheet);
   }
 });
 
