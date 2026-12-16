@@ -91,10 +91,16 @@ function budgetedBy(budget, variable, month) {
   return budget.by ?? (variable.some((c) => budgetFor(budget, c.id, month) > 0) ? 'category' : 'total');
 }
 
+/** The one overall amount for `month`: that month's own (`overrides[month].__simple`), else the usual one. */
+export function simpleFor(budget, month) {
+  const v = budget.overrides?.[month]?.__simple ?? budget.simple;
+  return v > 0 ? v : 0;
+}
+
 /** The month's everyday budget as set, before anything carried over. */
 export function everydayBase({ budget, categories, month }) {
   const variable = everydayCategories(categories);
-  if (budgetedBy(budget, variable, month) === 'total') return budget.simple > 0 ? budget.simple : 0;
+  if (budgetedBy(budget, variable, month) === 'total') return simpleFor(budget, month);
   return variable.reduce((s, c) => s + budgetFor(budget, c.id, month), 0);
 }
 

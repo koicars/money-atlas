@@ -109,6 +109,18 @@ test('the chosen way of budgeting wins over what happens to be filled in', () =>
   assert.equal(everydayBudget({ budget: { standard: {}, simple: 60000, by: 'category' }, categories, entries: [], month }), 0);
 });
 
+test('one overall amount can be changed for a single month', () => {
+  const categories = [{ id: 'food', kind: 'variable' }];
+  const budget = { by: 'total', simple: 60000, standard: {}, overrides: { '2026-12': { __simple: 80000 } } };
+  assert.equal(everydayBudget({ budget, categories, entries: [], month: '2026-12' }), 80000);
+  assert.equal(everydayBudget({ budget, categories, entries: [], month: '2027-01' }), 60000);
+  // Switched to budgets by category, the month's overall amount is not used.
+  assert.equal(everydayBudget({ budget: { ...budget, by: 'category', standard: { food: 30000 } }, categories, entries: [], month: '2026-12' }), 30000);
+  // It carries over like any other month.
+  const carry = { ...budget, carry: { on: true, from: '2026-12' } };
+  assert.equal(everydayBudget({ budget: carry, categories, entries: [e('2026-12-05', 'food', 50000)], month: '2027-01' }), 60000 + 30000);
+});
+
 test('carry-over off: the everyday budget is only what was set', () => {
   const budget = { by: 'total', simple: 60000, standard: {}, startMonth: '2026-09', carry: { on: false } };
   const entries = [e('2026-10-05', 'food', 20000)];
