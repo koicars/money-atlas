@@ -255,7 +255,7 @@ a { color: var(--brand-ink); }
 .memo-chips { padding-top: 8px; }
 .memo-chips:empty { display: none; }
 
-.amount-display { font-family: var(--font-num); text-align: center; padding: 8px 0 2px; font-size: 44px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+.amount-display { font-family: var(--font-num); text-align: center; padding: 0 0 2px; font-size: 44px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
 .amount-display .yen { font-size: 24px; font-weight: 500; color: var(--brand-ink); margin-right: 3px; }
 .amount-hint { text-align: center; font-size: 13px; color: var(--ink-soft); min-height: 18px; margin-bottom: 12px; }
 
@@ -385,7 +385,7 @@ a { color: var(--brand-ink); }
 .budget-input::placeholder { color: var(--ink-faint); }
 
 /* ---------- quick add, undo, backup dot, GROW/WASTE line ---------- */
-.quick { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 2px; scrollbar-width: none; }
+.quick { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 0; scrollbar-width: none; }
 .quick::-webkit-scrollbar { display: none; }
 .quick-btn {
   flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
@@ -414,6 +414,9 @@ a { color: var(--brand-ink); }
 .keypad.calc button.op .l, .keypad.calc button.eq .l, .keypad.calc button.fn .l { display: none; }
 .keypad .k.small { font-size: 16px; font-weight: 600; }
 .calc-expr { min-height: 18px; font-size: 14px; font-weight: 500; color: var(--ink-soft); font-family: var(--font); letter-spacing: 0; }
+/* While calculating, the one-tap row above is empty: the expression shows there, so no empty line waits above the amount. */
+.amount-display { position: relative; }
+.quick + .amount-display .calc-expr { position: absolute; left: 0; right: 0; bottom: 100%; min-height: 0; line-height: 1.3; padding-bottom: 2px; }
 .cat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 12px 0 2px; }
 .cat-btn {
   min-height: 52px; padding: 6px 2px; border: 1px solid transparent; border-radius: 12px; background: var(--surface);
@@ -440,7 +443,7 @@ a { color: var(--brand-ink); }
 .amount-hint:empty { min-height: 0; margin-bottom: 8px; }
 /* Short screens (iPhone SE/mini): tighten the record sheet so a row of categories stays in view. */
 @media (max-height: 760px) {
-  .amount-display { font-size: 38px; padding-top: 2px; }
+  .amount-display { font-size: 38px; }
   .amount-display .yen { font-size: 21px; }
   .amount-hint { margin-bottom: 8px; }
   .sheet .quick { margin-bottom: 4px; }
@@ -457,8 +460,10 @@ a { color: var(--brand-ink); }
 :root[lang="en"] .cat-btn { flex-direction: column; gap: 2px; min-height: 46px; padding: 4px 2px; font-size: 12px; }
 .memo-chips { padding-top: 6px; }
 
-/* One-tap row: keeps its height while typing, so the amount below never jumps. */
-.sheet .quick { min-height: 44px; }
+/* One-tap row: keeps its height while typing, so the amount below never jumps.
+   With no suggestion to edit, the pencil keeps its place but is not shown (it would float alone above the amount). */
+.sheet .quick { min-height: 40px; margin-bottom: 6px; }
+.quick-edit:only-child:not(.on) { visibility: hidden; }
 .btn.with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 
 /* iOS-style switch (Settings) */
