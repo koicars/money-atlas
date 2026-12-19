@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { monthlySeries, paceSeries, categorySeries, breakdown } from '../src/charts.js';
+import { everydaySeries, breakdown } from '../src/charts.js';
 
 const cats = [
   { id: 'food', kind: 'variable', carryover: 'reset' },
@@ -9,50 +9,39 @@ const cats = [
 ];
 const e = (date, categoryId, amount, tag = 'need') => ({ date, categoryId, amount, tag });
 
-test('monthlySeries fills every month, oldest first, split by tag', () => {
-  const s = monthlySeries([e('2026-11-02', 'food', 100), e('2026-11-03', 'food', 50, 'waste'), e('2026-09-01', 'food', 7, 'grow'), e('2025-01-01', 'food', 9)], '2026-11', 3);
-  assert.deepEqual(s.map((r) => r.month), ['2026-09', '2026-10', '2026-11']);
-  assert.deepEqual(s[2], { month: '2026-11', need: 100, grow: 0, waste: 50, none: 0, total: 150 });
-  assert.equal(s[0].grow, 7);
-  assert.equal(s[1].total, 0);
-});
-
-test('paceSeries: fixed costs on day 1, everyday spending on top, sinking left out', () => {
-  const budget = { startMonth: '2026-11', standard: { food: 30000 } };
+test('everydaySeries: everyday spending per month by category, with each month\'s budget', () => {
+  const cats = [{ id: 'food', kind: 'variable' }, { id: 'hobby', kind: 'variable' }, { id: 'old', kind: 'variable', archived: true }, { id: 'housing', kind: 'fixed' }, { id: 'clothing', kind: 'sinking' }];
+  const budget = { by: 'category', standard: { food: 30000, hobby: 5000 }, overrides: { '2026-11': { food: 40000 } }, startMonth: '2026-10' };
   const entries = [
-    e('2026-11-27', 'housing', 90000),   // posted late in the month, still counted from day 1
-    e('2026-11-01', 'food', 1000), e('2026-11-03', 'food', 2000),
-    e('2026-11-02', 'clothing', 50000),
+    e('2026-11-02', 'food', 1000), e('2026-11-09', 'hobby', 6000), e('2026-11-03', 'housing', 90000), e('2026-11-04', 'clothing', 50000), e('2026-11-05', 'old', 7),
+    e('2026-09-01', 'food', 500), e('2025-01-01', 'food', 9),
   ];
-  const p = paceSeries({ entries, categories: cats, budget, month: '2026-11', today: '2026-11-03' });
-  assert.equal(p.fixed, 90000);
-  assert.equal(p.variableBudget, 30000);
-  assert.equal(p.total, 120000);
-  assert.deepEqual(p.points.map((x) => x.value), [91000, 91000, 93000]);
-  assert.equal(p.actual, 93000);
-  assert.equal(p.paceAt(1), 90000);
-  assert.equal(p.paceAt(30), 120000);
-  assert.equal(Math.round(p.pace), 92069); // 90000 + 30000 * 2/29
+  const s = everydaySeries({ entries, categories: cats, budget, endMonth: '2026-11', n: 3, from: '2026-10' });
+  assert.deepEqual(s.map((r) => r.month), ['2026-09', '2026-10', '2026-11']);
+  assert.deepEqual(s[2].byCat, { food: 1000, hobby: 6000 }, 'fixed, saving-up and deleted categories are left out');
+  assert.equal(s[2].total, 7000);
+  assert.equal(s[2].budget, 45000, 'the month\'s own amount counts');
+  assert.equal(s[1].budget, 35000);
+  assert.equal(s[0].budget, 0, 'no budget before budgeting started');
+  assert.equal(s[0].total, 500);
 });
 
-test('paceSeries uses planned recurring costs when bills are not posted yet', () => {
-  const recurring = [{ active: true, kind: 'fixed', cycle: 'monthly', amount: 90000 }, { active: true, kind: 'savings', cycle: 'monthly', amount: 30000 }, { active: true, kind: 'subscription', cycle: 'yearly', amount: 12000 }];
-  const p = paceSeries({ entries: [], categories: cats, budget: { standard: {} }, recurring, month: '2026-12', today: '2026-12-01' });
-  assert.equal(p.fixed, 91000);
-  assert.equal(p.lastDay, 1);
+test('everydaySeries for one category measures it against its own budget', () => {
+  const cats = [{ id: 'food', kind: 'variable' }, { id: 'hobby', kind: 'variable' }];
+  const entries = [e('2026-11-02', 'food', 1000), e('2026-11-09', 'hobby', 6000)];
+  const byCat = { by: 'category', standard: { food: 30000, hobby: 5000 }, overrides: {}, startMonth: '2026-11' };
+  const s = everydaySeries({ entries, categories: cats, budget: byCat, endMonth: '2026-11', n: 1, only: 'hobby', byCategory: true, from: '2026-11' });
+  assert.deepEqual(s[0], { month: '2026-11', byCat: { hobby: 6000 }, total: 6000, budget: 5000 });
+  const total = { by: 'total', simple: 40000, standard: {}, overrides: {}, startMonth: '2026-11' };
+  assert.equal(everydaySeries({ entries, categories: cats, budget: total, endMonth: '2026-11', n: 1, only: 'hobby', from: '2026-11' })[0].budget, 0, 'with one overall amount a category has no budget of its own');
+  assert.equal(everydaySeries({ entries, categories: cats, budget: total, endMonth: '2026-11', n: 1, from: '2026-11' })[0].budget, 40000);
 });
 
-test('paceSeries covers the whole month for a past month and nothing for a future one', () => {
-  const past = paceSeries({ entries: [], categories: cats, budget: { standard: {} }, month: '2026-10', today: '2026-11-03' });
-  assert.equal(past.lastDay, 31);
-  const future = paceSeries({ entries: [], categories: cats, budget: { standard: {} }, month: '2026-12', today: '2026-11-03' });
-  assert.equal(future.lastDay, 0);
-  assert.equal(future.points.length, 0);
-});
-
-test('categorySeries totals one category per month', () => {
-  const s = categorySeries([e('2026-11-01', 'food', 5), e('2026-11-09', 'food', 5), e('2026-10-01', 'housing', 99)], 'food', '2026-11', 2);
-  assert.deepEqual(s, [{ month: '2026-10', amount: 0 }, { month: '2026-11', amount: 10 }]);
+test('everydaySeries adds the leftover carried over', () => {
+  const cats = [{ id: 'food', kind: 'variable' }];
+  const budget = { by: 'total', simple: 40000, standard: {}, overrides: {}, startMonth: '2026-10', carry: { on: true, from: '2026-10' } };
+  const s = everydaySeries({ entries: [e('2026-10-03', 'food', 30000)], categories: cats, budget, endMonth: '2026-11', n: 2, from: '2026-10' });
+  assert.deepEqual(s.map((r) => r.budget), [40000, 50000]);
 });
 
 test('breakdown ranks categories with share, budget and overspend', () => {

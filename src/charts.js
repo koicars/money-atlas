@@ -1,66 +1,6 @@
 // Data behind the Insights charts. Pure functions over plain data, so they are easy to test.
 
-import { addMonths, budgetFor, carryInto, daysInMonth, spentByCategory, everydayBudget } from './budget.js';
-import { monthly } from './recurring.js';
-
-/** The `n` months ending with `endMonth`, oldest first: [{ month, need, grow, waste, none, total }]. */
-export function monthlySeries(entries, endMonth, n = 12) {
-  const start = addMonths(endMonth, -(n - 1));
-  const rows = new Map();
-  for (let m = start; m <= endMonth; m = addMonths(m, 1)) rows.set(m, { month: m, need: 0, grow: 0, waste: 0, none: 0, total: 0 });
-  for (const e of entries) {
-    const r = rows.get(e.date.slice(0, 7));
-    if (!r) continue;
-    r[e.tag ?? 'none'] += e.amount;
-    r.total += e.amount;
-  }
-  return [...rows.values()];
-}
-
-/**
- * The month's pace. Fixed costs are treated as paid on day 1 (they are committed for the
- * month); everyday ('variable') spending piles on top day by day. The budget line runs
- * straight from the fixed costs on day 1 to fixed + the month's variable budget on the last day.
- * Sinking-fund categories (clothes, travel…) are left out on both sides.
- */
-export function paceSeries({ entries, categories, budget, recurring = [], month, today }) {
-  const kind = new Map(categories.map((c) => [c.id, c.kind]));
-  const days = daysInMonth(month);
-  let fixedSpent = 0;
-  const perDay = new Array(days + 1).fill(0);
-  for (const e of entries) {
-    if (!e.date.startsWith(month)) continue;
-    const k = kind.get(e.categoryId);
-    if (k === 'fixed') fixedSpent += e.amount;
-    else if (k === 'variable') perDay[Number(e.date.slice(8, 10))] += e.amount;
-  }
-  // Early in the month not every bill has been posted yet: use what is planned if larger.
-  const planned = recurring.filter((r) => r.active && r.kind !== 'savings').reduce((s, r) => s + monthly(r), 0);
-  const fixed = Math.max(fixedSpent, planned);
-  const variableBudget = everydayBudget({ budget, categories, entries, month });
-
-  const isCurrent = today.startsWith(month);
-  const lastDay = isCurrent ? Number(today.slice(8, 10)) : today > month ? days : 0;
-  const points = [];
-  let acc = fixed;
-  for (let d = 1; d <= lastDay; d++) { acc += perDay[d]; points.push({ day: d, value: acc }); }
-  const paceAt = (d) => fixed + (days > 1 ? (variableBudget * (d - 1)) / (days - 1) : variableBudget);
-  const actual = points.length ? points[points.length - 1].value : fixed;
-  return { fixed, variableBudget, total: fixed + variableBudget, days, lastDay, points, actual, pace: lastDay ? paceAt(lastDay) : fixed, paceAt };
-}
-
-/** One category over the `n` months ending with `endMonth`: [{ month, amount }], oldest first. */
-export function categorySeries(entries, categoryId, endMonth, n = 12) {
-  const start = addMonths(endMonth, -(n - 1));
-  const rows = new Map();
-  for (let m = start; m <= endMonth; m = addMonths(m, 1)) rows.set(m, { month: m, amount: 0 });
-  for (const e of entries) {
-    if (e.categoryId !== categoryId) continue;
-    const r = rows.get(e.date.slice(0, 7));
-    if (r) r.amount += e.amount;
-  }
-  return [...rows.values()];
-}
+import { addMonths, budgetFor, carryInto, spentByCategory, everydayBudget } from './budget.js';
 
 /** The month's spending by category, largest first, with each one's share and budget. */
 export function breakdown(entries, categories, budget, month) {
@@ -79,4 +19,29 @@ export function breakdown(entries, categories, budget, month) {
       return { category: c, amount, share: total ? amount / total : 0, limit, over: limit > 0 && amount > limit };
     })
     .sort((a, b) => b.amount - a.amount);
+}
+
+/**
+ * Everyday ('variable') spending for the `n` months ending with `endMonth`, oldest first, split by
+ * category, with each month's everyday budget (carry-over included): [{ month, byCat, total, budget }].
+ * Months before `from` (when budgeting started) have no budget. With `only`, just that category,
+ * measured against its own budget when the budget is set per category (`byCategory`).
+ */
+export function everydaySeries({ entries, categories, budget, endMonth, n = 12, only = null, byCategory = false, from = null }) {
+  const ids = new Set(categories.filter((c) => c.kind === 'variable' && !c.archived).map((c) => c.id));
+  const start = addMonths(endMonth, -(n - 1));
+  const rows = new Map();
+  for (let m = start; m <= endMonth; m = addMonths(m, 1)) rows.set(m, { month: m, byCat: {}, total: 0, budget: 0 });
+  for (const e of entries) {
+    if (!ids.has(e.categoryId) || (only && e.categoryId !== only)) continue;
+    const r = rows.get(e.date.slice(0, 7));
+    if (!r) continue;
+    r.byCat[e.categoryId] = (r.byCat[e.categoryId] ?? 0) + e.amount;
+    r.total += e.amount;
+  }
+  for (const r of rows.values()) {
+    if (!from || r.month < from) continue;
+    r.budget = !only ? everydayBudget({ budget, categories, entries, month: r.month }) : byCategory ? budgetFor(budget, only, r.month) : 0;
+  }
+  return [...rows.values()];
 }

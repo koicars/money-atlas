@@ -2,15 +2,15 @@
 import * as db from './db.js';
 import { STARTER_CATEGORIES, FIXED_CATEGORIES, BUILTIN_ORDER, DEFAULT_ICONS, FALLBACK_ICON, SCHEMA_VERSION } from './model.js';
 import { decodeExpenseBook, importExpenseBook } from './import/expensebook.js';
-import { monthOf, isoDate, addMonths, budgetFor, carryInto, carryIn, everydayBase, simpleFor, spentByCategory, todaySummary, tagTotals, growShare, fundStatus } from './budget.js';
+import { monthOf, isoDate, addMonths, daysInMonth, budgetFor, carryInto, carryIn, everydayBase, everydayBudget, simpleFor, spentByCategory, todaySummary, tagTotals, growShare, fundStatus } from './budget.js';
 import { postDue, upcoming, suggest, monthly, daysUntil, toICS, advance } from './recurring.js';
-import { monthlySeries, paceSeries, categorySeries, breakdown } from './charts.js';
+import { everydaySeries, breakdown } from './charts.js';
 import { ICON_KEYS, ICON_GROUPS, DEFAULT_ICON_KEYS, iconSvg } from './icons.js';
 import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.25.1';
+const VERSION = '0.26.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -27,7 +27,9 @@ const state = {
   settings: { theme: 'auto', lastBackup: null, dismissed: [], startOnRecord: true },
   tab: 'today',
   reportMonth: monthOf(new Date()),
-  reportCat: null,
+  reportCat: null,       // Insights: the one everyday category the monthly chart shows (null: all)
+  reportList: null,      // Insights: the category whose records are open
+  reportScroll: 0,
   settingsView: 'main',   // 'main' | 'budget' | 'month' | 'categories' | 'help'
   settingsFrom: 'main',   // where 'month' was opened from, for its back button
   homeView: 'main',       // 'main' | 'records'
@@ -46,6 +48,12 @@ const yenShort = (n) => (Math.abs(n) >= 1e6
   ? `${n < 0 ? '−' : ''}¥${L(`${(Math.abs(n) / 1e4).toFixed(Math.abs(n) >= 1e7 ? 0 : 1)}万`, `${(Math.abs(n) / 1e6).toFixed(Math.abs(n) >= 1e8 ? 0 : 1)}M`)}`
   : yen(n));
 const today = () => isoDate(new Date());
+/** A big amount for the money boxes (Home, Insights). `red` marks an amount that is over. */
+const bigYen = (n, red = false) => {
+  const a = Math.abs(n);
+  const body = a >= 1e6 ? L(`${(a / 1e4).toFixed(a >= 1e7 ? 0 : 1)}万`, `${(a / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M`) : a.toLocaleString('ja-JP');
+  return `<span class="t-value${n < 0 || red ? ' negative' : ''}${body.length > 7 ? ' long' : ''}"><span class="u">${n < 0 ? '−' : ''}¥</span>${body}</span>`;
+};
 const catById = (id) => state.categories.find((c) => c.id === id);
 const catName = (id) => (catById(id) ? categoryName(catById(id)) : id);
 /** A category's name as shown (English for an untouched built-in one in English). */
@@ -197,11 +205,6 @@ function viewToday() {
   // Above it, this month's budget, built like the GROW card so the two boxes match:
   // a label, two numbers at the same size (spent | left), a bar of the same, and per day in small.
   // Per day is this morning's balance over the days left, so it holds steady through the day.
-  const bigYen = (n) => {
-    const a = Math.abs(n);
-    const body = a >= 1e6 ? L(`${(a / 1e4).toFixed(a >= 1e7 ? 0 : 1)}万`, `${(a / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M`) : a.toLocaleString('ja-JP');
-    return `<span class="t-value${n < 0 ? ' negative' : ''}${body.length > 7 ? ' long' : ''}"><span class="u">${n < 0 ? '−' : ''}¥</span>${body}</span>`;
-  };
   const days = L(`あと${s.daysLeft}日`, `${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go`);
   const nums = (left) => `<span class="money-nums">
         <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(s.spent)}</span>
@@ -212,9 +215,9 @@ function viewToday() {
   // Once the month is over budget there is nothing left to share out, so per day is ¥0 (in red).
   const perDay = over ? 0 : Math.max(0, s.perDay);
   const allowance = s.budget > 0 ? `
-    <button class="home-tile wide home-money" data-action="home-view" data-view="records" aria-label="${esc(L(
-      `今月の予算 ${yen(s.budget)}。使った ${yen(s.spent)}、残り ${yen(s.left)}、1日あたり ${yen(perDay)}、${days}。今月の記録を開く`,
-      `This month’s budget ${yen(s.budget)}: spent ${yen(s.spent)}, ${yen(s.left)} left, ${yen(perDay)} per day, ${days}. Opens this month’s records`))}">
+    <button class="home-tile wide home-money" data-action="open-insights" aria-label="${esc(L(
+      `今月の予算 ${yen(s.budget)}。使った ${yen(s.spent)}、残り ${yen(s.left)}、1日あたり ${yen(perDay)}、${days}。今月の分析を開く`,
+      `This month’s budget ${yen(s.budget)}: spent ${yen(s.spent)}, ${yen(s.left)} left, ${yen(perDay)} per day, ${days}. Opens this month in Insights`))}">
       <span class="t-head"><span class="t-label">${L('今月の予算', 'This month’s budget')}<span class="amt">${yenShort(s.budget)}</span></span><span class="t-sub">${days}</span></span>
       ${nums(bigYen(s.left))}
       <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i></span>
@@ -398,89 +401,170 @@ function needsBackup() {
   return Date.now() - last > 30 * 864e5;
 }
 
-// ---------- charts ----------
-const manYen = (n) => (n >= 10000 ? L(`¥${Math.round(n / 10000).toLocaleString('ja-JP')}万`, `¥${Math.round(n / 1000).toLocaleString('en-US')}k`) : yen(n));
-function niceMax(v) {
+// ---------- insights ----------
+const niceMax = (v) => {
   if (v <= 0) return 10000;
   const step = 10 ** Math.floor(Math.log10(v));
   for (const k of [1, 2, 2.5, 5, 10]) if (k * step >= v) return k * step;
   return 10 * step;
+};
+const pctOf = (v, max) => ((v / max) * 100).toFixed(2);
+const everydayIds = () => new Set(state.categories.filter((c) => c.kind === 'variable' && !c.archived).map((c) => c.id));
+/** Budgets count from the month they were first set (older data: from this month). */
+const budgetFrom = () => state.budget.startMonth ?? monthOf(new Date());
+
+/**
+ * Everyday categories that keep a colour: the five with the most spending over the past year,
+ * numbered in category order so a colour stays with its category. The rest share grey (slot 0).
+ */
+function catSlots() {
+  const from = addMonths(monthOf(new Date()), -11);
+  const sum = {};
+  for (const e of state.entries) if (e.date.slice(0, 7) >= from) sum[e.categoryId] = (sum[e.categoryId] ?? 0) + e.amount;
+  const everyday = state.categories.filter((c) => c.kind === 'variable' && !c.archived && c.id !== 'other');
+  const top = new Set(everyday.filter((c) => sum[c.id] > 0).sort((a, b) => sum[b.id] - sum[a.id]).slice(0, 5).map((c) => c.id));
+  const slots = {};
+  let i = 0;
+  for (const c of everyday) if (top.has(c.id)) slots[c.id] = ++i;
+  return slots;
 }
 
-function paceChart(p, month) {
-  if (!p.variableBudget && !p.fixed) {
-    return `<p class="note" style="padding:4px 0 0">${L('毎月の予算を設定すると、今月のペースが出ます。', 'Set a monthly budget to see this month’s pace.')}</p>`;
+/** The month's everyday spending against its budget: the same numbers as Home's box, for any month. */
+function reportSummary(m) {
+  const ids = everydayIds();
+  const spent = state.entries.reduce((s, e) => s + (ids.has(e.categoryId) && e.date.startsWith(m) ? e.amount : 0), 0);
+  const isNow = m === monthOf(new Date());
+  const budget = m >= budgetFrom() ? everydayBudget({ budget: state.budget, categories: state.categories, entries: state.entries, month: m }) : 0;
+  if (!budget) {
+    return `<section class="home-tile wide report-sum">
+      <span class="t-head"><span class="t-label">${L('ふだんの出費', 'Everyday spending')}</span></span>
+      <span class="money-nums"><span class="money-k">${bigYen(spent)}</span></span>
+      ${isNow ? `<button class="link-btn" data-action="open-budget">${L('予算を決めると、予算との比較が出ます', 'Set a budget to compare against it')}</button>`
+        : `<span class="t-sub">${L('この月は予算を決める前です', 'Before you set a budget')}</span>`}
+    </section>`;
   }
-  const W = 334, H = 200, top = 14, maxY = niceMax(Math.max(p.total, p.actual) * 1.05);
-  const x = (d) => ((d - 1) / Math.max(1, p.days - 1)) * W;
-  const y = (v) => H - (v / maxY) * (H - top);
-  const ticks = [maxY / 2, maxY];
-  let path = '';
-  if (p.points.length) {
-    path = `M 0 ${y(0).toFixed(1)} L 0 ${y(p.fixed).toFixed(1)}`;
-    let last = p.fixed;
-    for (const pt of p.points) { path += ` L ${x(pt.day).toFixed(1)} ${y(last).toFixed(1)} L ${x(pt.day).toFixed(1)} ${y(pt.value).toFixed(1)}`; last = pt.value; }
+  const left = budget - spent;
+  const over = left < 0;
+  const used = Math.min(100, Math.max(0, (spent / budget) * 100));
+  let foot;
+  if (isNow) {
+    const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, today: today() });
+    const days = daysInMonth(m);
+    const pace = Math.round((budget * (days - s.daysLeft + 1)) / days);
+    const diff = pace - spent;
+    foot = `<span class="${diff < 0 ? 'over' : ''}">${diff >= 0 ? L(`予算のペースより <b>${yen(diff)}</b> 少なめ`, `<b>${yen(diff)}</b> under budget pace`) : L(`予算のペースより <b>${yen(-diff)}</b> 多め`, `<b>${yen(-diff)}</b> over budget pace`)}</span>
+      <span class="${over ? 'over' : ''}">${L('1日あたり', 'Per day')} <b>${yen(over ? 0 : Math.max(0, s.perDay))}</b></span>`;
+  } else {
+    foot = over ? `<span class="over">${L(`予算を <b>${yen(-left)}</b> 超えました`, `Went <b>${yen(-left)}</b> over budget`)}</span>`
+      : `<span>${L(`予算より <b>${yen(left)}</b> 少なく済みました`, `Came in <b>${yen(left)}</b> under budget`)}</span>`;
   }
-  const cur = p.points.length && p.lastDay < p.days;
-  const xd = p.lastDay ? x(p.lastDay) : 0;
-  const labelRight = xd > W * 0.6;
-  const diff = Math.round(p.pace - p.actual);
-  const status = !p.points.length ? '' : diff >= 0
-    ? `<span class="pace-status good">${L(`予算のペースより ${yen(diff)} 少なめ`, `${yen(diff)} under budget pace`)}</span>`
-    : `<span class="pace-status over">${L(`予算のペースより ${yen(-diff)} 多め`, `${yen(-diff)} over budget pace`)}</span>`;
-  return `
-    <div class="chart-head"><span class="chart-value">${yen(p.actual)}</span><span class="chart-sub">${cur ? L(`${p.lastDay}日まで`, `through day ${p.lastDay}`) : L(`予算 ${yen(p.total)}`, `Budget ${yen(p.total)}`)}</span></div>
-    ${status}
-    <svg class="chart" viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="${esc(L(`${monthLabel(month)}の累計支出は固定費を含めて${p.actual}円。予算のペースでは${Math.round(p.pace)}円、予算は${p.total}円`, `Spent in ${monthLabel(month)} so far, fixed costs included: ¥${p.actual}. Budget pace: ¥${Math.round(p.pace)}. Budget: ¥${p.total}.`))}">
-      ${p.fixed ? `<rect x="0" y="${y(p.fixed).toFixed(1)}" width="${W}" height="${(H - y(p.fixed)).toFixed(1)}" class="fixed-band"></rect>
-      <text x="6" y="${(y(p.fixed) + 14).toFixed(1)}" class="t-fixed">${L('固定費', 'Fixed')} ${yen(p.fixed)}</text>` : ''}
-      ${ticks.map((v) => `<line x1="0" x2="${W}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="grid"></line><text x="${W}" y="${(y(v) - 4).toFixed(1)}" text-anchor="end" class="t-axis">${manYen(v)}</text>`).join('')}
-      <line x1="0" x2="${W}" y1="${H}" y2="${H}" class="axis"></line>
-      <line x1="0" y1="${y(p.fixed).toFixed(1)}" x2="${W}" y2="${y(p.total).toFixed(1)}" class="pace-line"></line>
-      ${cur ? `<line x1="${xd.toFixed(1)}" x2="${xd.toFixed(1)}" y1="${top}" y2="${H}" class="today-line"></line>` : ''}
-      ${path ? `<path d="${path}" class="actual-line"></path>` : ''}
-      ${p.points.length ? `<circle cx="${xd.toFixed(1)}" cy="${y(p.actual).toFixed(1)}" r="5" class="actual-dot"></circle>` : ''}
-      ${p.points.length ? `<text x="${(labelRight ? xd - 8 : xd + 8).toFixed(1)}" y="${(y(p.actual) + 18).toFixed(1)}" text-anchor="${labelRight ? 'end' : 'start'}" class="t-strong">${cur ? L('今日 ', 'Today ') : ''}${yen(p.actual)}</text>` : ''}
-      <text x="0" y="${H + 16}" class="t-axis">${L('1日', '1')}</text>
-      <text x="${x(15).toFixed(1)}" y="${H + 16}" text-anchor="middle" class="t-axis">${L('15日', '15')}</text>
-      <text x="${W}" y="${H + 16}" text-anchor="end" class="t-axis">${L(`${p.days}日`, `${p.days}`)}</text>
-    </svg>
-    <div class="chart-legend"><span><i class="swatch line-actual"></i>${L('実際', 'Actual')}</span><span><i class="swatch line-pace"></i>${L('予算のペース', 'Budget pace')}</span></div>`;
+  return `<section class="home-tile wide report-sum">
+      <span class="t-head"><span class="t-label">${L('ふだんの出費の予算', 'Everyday budget')}<span class="amt">${yenShort(budget)}</span></span>${isNow ? `<span class="t-sub">${L(`あと${daysInMonth(m) - Number(today().slice(8, 10)) + 1}日`, `${daysInMonth(m) - Number(today().slice(8, 10)) + 1} days to go`)}</span>` : ''}</span>
+      <span class="money-nums">
+        <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(spent)}</span>
+        <span class="money-k right"><span class="t-sub${over ? ' over' : ''}">${over ? L('超過', 'Over') : L('残り', 'Left')}</span>${over ? bigYen(-left, true) : bigYen(left)}</span>
+      </span>
+      <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i></span>
+      <span class="money-foot report-foot">${foot}</span>
+    </section>`;
 }
 
-function trendChart(series, selected) {
-  const max = niceMax(Math.max(...series.map((r) => r.total)));
-  const cols = series.map((r) => {
-    const parts = [['need', r.need + r.none], ['grow', r.grow], ['waste', r.waste]].filter(([, v]) => v > 0);
-    const topKey = parts.length ? parts[parts.length - 1][0] : '';
-    const segs = parts.map(([k, v]) => `<span class="seg-${k}${k === topKey ? ' top' : ''}" style="height:${Math.max(2, (v / max) * 100).toFixed(2)}%"></span>`).join('');
-    const m = Number(r.month.slice(5));
-    return `<button class="trend-col${r.month === selected ? ' on' : ''}" data-action="month-pick" data-month="${r.month}" aria-label="${monthShort(r.month)} ${yen(r.total)}">
-      <span class="stack">${segs}</span><span class="m">${m}</span></button>`;
+/** One category against its budget: a grey box as long as the budget, filled as far as was spent, red past it. */
+function budgetRow(r, kind, max, slots, groupSum, m) {
+  const c = r.category;
+  const lim = r.limit, amt = r.amount;
+  const inside = lim > 0 ? Math.min(amt, lim) : amt;
+  const past = lim > 0 ? Math.max(0, amt - lim) : 0;
+  let note, said;
+  if (kind === 'sinking') {
+    const f = fundStatus({ budget: state.budget, category: c, entries: state.entries, month: m });
+    // What is still in the pot, carried-over months included: 「残り」 as for everyday categories.
+    note = !f.shown ? '' : f.balance >= 0 ? L(`残り ${yen(f.balance)}`, `${yen(f.balance)} left`) : `<span class="over">${L('不足', 'Short')} ${yen(-f.balance)}</span>`;
+    said = !f.shown ? '' : f.balance >= 0 ? L(`積み立ての残り ${yen(f.balance)}`, `${yen(f.balance)} left in the fund`) : L(`積み立てが ${yen(-f.balance)} 不足`, `the fund is ${yen(-f.balance)} short`);
+  } else if (lim > 0) {
+    note = past > 0 ? `<span class="over">${L('超過', 'Over')} ${yen(past)}</span>` : L(`残り ${yen(lim - amt)}`, `${yen(lim - amt)} left`);
+    said = L(`予算 ${yen(lim)}、`, `budget ${yen(lim)}, `) + (past > 0 ? L(`${yen(past)} 超過`, `${yen(past)} over`) : L(`残り ${yen(lim - amt)}`, `${yen(lim - amt)} left`));
+  } else {
+    note = `${Math.round((amt / Math.max(1, groupSum)) * 100)}%`;
+    said = L(`ふだんの出費の${note}`, `${note} of everyday spending`);
+  }
+  const hue = kind === 'variable' ? `c${slots[c.id] ?? 0}` : 'cf';
+  return `<button class="row plain bud-row" data-action="cat-records" data-cat="${esc(c.id)}" aria-label="${esc(`${cname(c)} ${yen(amt)}${said ? L('、', ', ') + said : ''}${L('。記録を見る', '. Shows its records')}`)}">
+      <span class="bud-top"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="amount">${yen(amt)}</span></span>
+      <span class="bud-line" aria-hidden="true">
+        <span class="bud-bar">${lim > 0 ? `<span class="bud-cap" style="width:${pctOf(lim, max)}%"></span>` : ''}${inside > 0 ? `<span class="bud-fill ${hue}" style="width:max(3px, ${pctOf(inside, max)}%)"></span>` : ''}${past > 0 ? `<span class="bud-over" style="left:calc(${pctOf(lim, max)}% + 2px);width:max(3px, calc(${pctOf(past, max)}% - 2px))"></span>` : ''}</span>
+        <span class="bud-note">${note}</span>
+      </span>
+      <span class="chev" aria-hidden="true">${ICON.right}</span>
+    </button>`;
+}
+
+/** The month by category, in three groups: everyday (against the budget), saving up, fixed costs. */
+function categoryGroups(m, slots) {
+  const rows = breakdown(state.entries, state.categories, state.budget, m);
+  const groups = [['variable', L('ふだんの出費', 'Everyday')], ['sinking', L('積み立て', 'Saving up')], ['fixed', L('固定費', 'Fixed costs')]];
+  const html = groups.map(([kind, label]) => {
+    const list = rows.filter((r) => r.category.kind === kind && (r.amount > 0 || r.limit > 0));
+    if (!list.length) return '';
+    const sum = list.reduce((s, r) => s + r.amount, 0);
+    const max = Math.max(1, ...list.map((r) => Math.max(r.amount, r.limit)));
+    const body = list.map((r) => (kind === 'fixed'
+      ? `<button class="row plain" data-action="cat-records" data-cat="${esc(r.category.id)}"><span class="main"><span class="title">${ico(r.category.id)}${esc(cname(r.category))}</span></span><span class="amount">${yen(r.amount)}</span><span class="chev" aria-hidden="true">${ICON.right}</span></button>`
+      : budgetRow(r, kind, max, slots, sum, m))).join('');
+    return `<div class="section-head"><span>${label}</span><span>${yen(sum)}</span></div><section class="group bud-group">${body}</section>`;
   }).join('');
-  return `
-    <div class="trend" role="group" aria-label="${L('直近12か月の支出（タップでその月を表示）', 'Spending over the past 12 months (tap a month to show it)')}">
-      <span class="trend-grid" style="top:calc((100% - 18px) / 2)"><i>${manYen(max / 2)}</i></span>
-      <span class="trend-grid" style="top:0"><i>${manYen(max)}</i></span>
-      ${cols}
-    </div>
-    <div class="chart-legend"><span><i class="swatch seg-need"></i>NEED</span><span><i class="swatch seg-grow"></i>GROW</span><span><i class="swatch seg-waste"></i>WASTE</span></div>`;
+  return html || `<section class="group" style="margin-top:12px"><div class="empty">${L('この月の記録はありません。', 'No records this month.')}</div></section>`;
 }
 
-function categoryTrendChart(series, cat) {
-  const max = niceMax(Math.max(1, ...series.map((r) => r.amount)));
-  // Average over the months since recording began, not over empty months before it.
-  const first = state.entries.at(-1)?.date.slice(0, 7) ?? '';
-  const counted = series.filter((r) => r.month >= first);
-  const avg = Math.round(counted.reduce((s, r) => s + r.amount, 0) / Math.max(1, counted.length));
-  const last = series.length - 1;
+/** Everyday spending month by month, stacked by category, with the budget as a dashed line. */
+function everydayTrend(m, slots) {
+  const now = monthOf(new Date());
+  const first = state.entries.at(-1)?.date.slice(0, 7) ?? now;
+  // Up to two years (from the first record), never fewer than six columns, and always the month shown.
+  let start = addMonths(now, -23);
+  if (first > start) start = first;
+  if (start > addMonths(now, -5)) start = addMonths(now, -5);
+  if (m < start) start = m;
+  let n = 1;
+  for (let x = start; x < now; x = addMonths(x, 1)) n++;
+  const ids = everydayIds();
+  const only = state.reportCat && ids.has(state.reportCat) ? state.reportCat : null;
+  if (!only) state.reportCat = null;
+  const series = everydaySeries({ entries: state.entries, categories: state.categories, budget: state.budget, endMonth: now, n, only, byCategory: budgetBy() === 'category', from: budgetFrom() });
+  const max = niceMax(Math.max(1, ...series.map((r) => Math.max(r.total, r.budget))) * 1.15);
+  const anyBudget = series.some((r) => r.budget > 0);
+  const anyOver = series.some((r) => r.budget > 0 && r.total > r.budget);
+
+  const cols = series.map((r) => {
+    const parts = [];
+    let grey = 0;
+    for (const [id, v] of Object.entries(r.byCat)) { if (slots[id]) parts.push([slots[id], v]); else grey += v; }
+    parts.sort((a, b) => a[0] - b[0]);
+    if (grey) parts.push([0, grey]);
+    const over = r.budget > 0 && r.total > r.budget;
+    const yr = r.month.endsWith('-01') ? `<small>${r.month.slice(0, 4)}</small>` : '';
+    return `<button class="tcol${r.month === m ? ' on' : ''}" data-action="month-pick" data-month="${r.month}" aria-pressed="${r.month === m}" aria-label="${esc(`${monthLabel(r.month)} ${yen(r.total)}${r.budget ? L(`、予算 ${yen(r.budget)}`, `, budget ${yen(r.budget)}`) : ''}${over ? L('、予算オーバー', ', over budget') : ''}`)}">
+        <span class="plot">
+          ${r.budget ? `<span class="tbud" style="bottom:${pctOf(r.budget, max)}%"></span>` : ''}
+          ${r.total ? `<span class="tstack" style="height:${pctOf(r.total, max)}%">${parts.map(([s, v]) => `<i class="c${s}" style="flex-grow:${v}"></i>`).join('')}</span>
+          <span class="tcap${over ? ' over' : ''}" style="bottom:${pctOf(r.total, max)}%">${num(r.total)}</span>` : ''}
+        </span>
+        <span class="m">${yr}<span>${monthShort(r.month)}</span></span>
+      </button>`;
+  }).join('');
+
+  // Chips: all, then each everyday category spent on in this window (coloured ones first). They are the legend too.
+  const spent = new Set(state.entries.filter((e) => ids.has(e.categoryId) && e.date.slice(0, 7) >= start).map((e) => e.categoryId));
+  const chipCats = state.categories.filter((c) => spent.has(c.id)).sort((a, b) => (slots[a.id] ?? 99) - (slots[b.id] ?? 99));
+  const chips = [`<button class="chip" data-action="trend-cat" data-cat="" aria-pressed="${!only}">${L('すべて', 'All')}</button>`,
+    ...chipCats.map((c) => `<button class="chip" data-action="trend-cat" data-cat="${esc(c.id)}" aria-pressed="${c.id === only}"><i class="swatch c${slots[c.id] ?? 0}" aria-hidden="true"></i>${esc(cname(c))}</button>`)].join('');
   return `
-    <div class="chart-head"><span class="chart-value">${yen(avg)}</span><span class="chart-sub">${L('月平均', 'Monthly average')} · ${esc(cname(cat))}</span></div>
-    <div class="cat-trend" role="img" aria-label="${esc(L(`${cname(cat)}の直近12か月。月平均${avg}円`, `${cname(cat)}, past 12 months. Monthly average ¥${avg}`))}">
-      <span class="avg-line" style="bottom:${((avg / max) * 100).toFixed(2)}%"><i>${L('平均', 'Avg')}</i></span>
-      ${series.map((r, i) => `<span class="bar${i === last ? ' now' : ''}" style="height:${Math.max(r.amount ? 2 : 0, (r.amount / max) * 100).toFixed(2)}%" title="${monthShort(r.month)} ${yen(r.amount)}"></span>`).join('')}
-    </div>
-    <div class="cat-trend-labels">${series.map((r) => `<span>${Number(r.month.slice(5))}</span>`).join('')}</div>`;
+    <div class="section-head"><span>${only ? L(`${cname(catById(only))}の推移`, `${cname(catById(only))} by month`) : L('ふだんの出費の推移', 'Everyday spending by month')}</span><span>${L('タップで月を切り替え', 'Tap a month to show it')}</span></div>
+    <div class="chips trend-chips" role="group" aria-label="${L('カテゴリで絞り込む', 'Filter by category')}">${chips}</div>
+    <section class="group pad">
+      <div class="trend2" role="group" aria-label="${L('月ごとのふだんの出費', 'Everyday spending by month')}">${cols}</div>
+      ${anyBudget ? `<div class="chart-legend"><span><i class="swatch line-budget"></i>${L('予算', 'Budget')}</span>${anyOver ? `<span><b class="over-key">${L('赤い数字', 'Red')}</b>${L('は予算オーバー', ' = over budget')}</span>` : ''}</div>` : ''}
+    </section>`;
 }
 
 function viewReport() {
@@ -488,32 +572,12 @@ function viewReport() {
     return `
     <div class="topbar"></div>
     <h1 class="large-title">${L('分析', 'Insights')}</h1>
-    <section class="group"><div class="empty">${L('記録がたまると、ここに月ごとの使い方や、自己投資（GROW）とムダ（WASTE）の移り変わりが出ます。<br>まずは下の ＋ から記録してみてください。', 'As records build up, this shows how you spend each month and how growth (GROW) and waste (WASTE) change over time.<br>Start by tapping ＋ below.')}</div></section>`;
+    <section class="group"><div class="empty">${L('記録がたまると、ここに予算と実際の使い方、月ごとの移り変わりが出ます。<br>まずは下の ＋ から記録してみてください。', 'As records build up, this compares your spending with your budget and shows how it changes month by month.<br>Start by tapping ＋ below.')}</div></section>`;
   }
   const m = state.reportMonth;
+  const slots = catSlots();
   const t = tagTotals(state.entries, m);
   const pct = (v) => (t.total ? (v / t.total) * 100 : 0).toFixed(1);
-
-  const pace = paceSeries({ entries: state.entries, categories: state.categories, budget: state.budget, recurring: state.recurring, month: m, today: today() });
-  const trend = monthlySeries(state.entries, m, 12);
-
-  const rows = breakdown(state.entries, state.categories, state.budget, m);
-  const maxAmount = Math.max(1, ...rows.map((r) => r.amount));
-  const pickable = rows.filter((r) => r.amount > 0);
-  if (!state.reportCat || !catById(state.reportCat)) state.reportCat = (pickable.find((r) => r.category.kind !== 'fixed') ?? pickable[0])?.category.id ?? 'food';
-  const catRows = rows.map((r) => {
-    const c = r.category;
-    const note = c.kind === 'fixed' ? CAT_KIND_LABEL.fixed : c.kind === 'sinking' ? (r.limit ? L(`積み立ての残り ${yen(r.limit - r.amount)}`, `${yen(r.limit - r.amount)} saved up`) : CAT_KIND_LABEL.sinking) : (r.limit ? L(`予算 ${yen(r.limit)}`, `Budget ${yen(r.limit)}`) : '');
-    return `<button class="row plain share-row${c.id === state.reportCat ? ' on' : ''}" data-action="cat-pick" data-cat="${esc(c.id)}">
-      <span class="main"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="sub${r.over ? ' tag-waste' : ''}">${note}</span></span>
-      <span class="share">${Math.round(r.share * 100)}%</span><span class="amount">${yen(r.amount)}</span>
-      <span class="share-bar" aria-hidden="true"><span class="${c.kind === 'fixed' ? 'fixed' : r.over ? 'over' : ''}" style="width:${((r.amount / maxAmount) * 100).toFixed(1)}%"></span></span>
-    </button>`;
-  }).join('');
-
-  const chipCats = state.categories.filter((c) => !c.archived && state.entries.some((e) => e.categoryId === c.id && e.date >= addMonths(m, -11) && e.date.slice(0, 7) <= m));
-  const reportCat = catById(state.reportCat);
-  const chips = chipCats.map((c) => `<button class="chip" data-action="cat-pick" data-cat="${esc(c.id)}" aria-pressed="${c.id === state.reportCat}">${iconSvg(c.icon, 16)}${esc(cname(c))}</button>`).join('');
 
   const thisYear = Number(m.slice(0, 4));
   // Years from the first one with records (at most six): no empty years before you started.
@@ -527,13 +591,18 @@ function viewReport() {
   return `
     <div class="topbar"></div>
     <h1 class="large-title">${L('分析', 'Insights')}</h1>
+    <div class="month-nav report-nav">
+      <button class="icon-btn" data-action="month" data-step="-1" aria-label="${L('前の月', 'Previous month')}">${ICON.left}</button>
+      <span class="label">${monthLabel(m)}</span>
+      <button class="icon-btn" data-action="month" data-step="1" aria-label="${L('次の月', 'Next month')}" ${m >= monthOf(new Date()) ? 'disabled' : ''}>${ICON.right}</button>
+    </div>
+    ${reportSummary(m)}
+    ${categoryGroups(m, slots)}
+    ${everydayTrend(m, slots)}
+
+    <div class="section-head"><span>${L('NEED・GROW・WASTE', 'NEED · GROW · WASTE')}</span></div>
     <section class="group pad">
-      <div class="month-nav">
-        <button class="icon-btn" data-action="month" data-step="-1" aria-label="${L('前の月', 'Previous month')}">${ICON.left}</button>
-        <span class="label">${monthLabel(m)}</span>
-        <button class="icon-btn" data-action="month" data-step="1" aria-label="${L('次の月', 'Next month')}" ${m >= monthOf(new Date()) ? 'disabled' : ''}>${ICON.right}</button>
-      </div>
-      <div class="hero-amount" style="font-size:36px;margin:8px 0 0">${yen(t.total)}</div>
+      <div class="chart-head"><span class="chart-value">${yen(t.total)}</span><span class="chart-sub">${L(`${monthShort(m)}のすべての支出`, `All spending in ${monthShort(m)}`)}</span></div>
       <div class="stack-bar" role="img" aria-label="NEED ${pct(t.need)}%、GROW ${pct(t.grow)}%、WASTE ${pct(t.waste)}%">
         <span class="seg-need" style="width:${pct(t.need)}%"></span><span class="seg-grow" style="width:${pct(t.grow)}%"></span><span class="seg-waste" style="width:${pct(t.waste)}%"></span>
       </div>
@@ -542,32 +611,34 @@ function viewReport() {
         <span><i class="dot seg-grow"></i>GROW<b>${yen(t.grow)}</b></span>
         <span><i class="dot seg-waste"></i>WASTE<b>${yen(t.waste)}</b></span>
       </div>
-    </section>
-
-    <div class="section-head"><span>${m === monthOf(new Date()) ? L('今月のペース', 'This month’s pace') : L(`${monthShort(m)}のペース`, `${monthShort(m)} pace`)}</span><span>${L('固定費は月初に計上', 'Fixed costs counted on day 1')}</span></div>
-    <section class="group pad">${paceChart(pace, m)}</section>
-
-    <div class="section-head"><span>${L('月ごとの推移', 'By month')}</span><span>${L('タップで月を切り替え', 'Tap to switch months')}</span></div>
-    <section class="group pad">${trendChart(trend, m)}</section>
-
-    <div class="section-head"><span>${L('カテゴリの内訳', 'By category')}</span></div>
-    <section class="group">${catRows || `<div class="empty">${L('この月の記録はありません。', 'No records this month.')}</div>`}</section>
-
-    ${reportCat ? `<div class="section-head"><span>${L('カテゴリの推移', 'Category over time')}</span><span>${L('直近12か月', 'Past 12 months')}</span></div>
-    <div class="chips" style="padding-top:0;padding-bottom:8px">${chips}</div>
-    <section class="group pad">${categoryTrendChart(categorySeries(state.entries, reportCat.id, m, 12), reportCat)}</section>` : ''}
-
-    ${years.length > 1 ? `<div class="section-head"><span>${L('GROW と WASTE（年ごと）', 'GROW and WASTE by year')}</span></div>
-    <section class="group pad">
+      ${years.length > 1 ? `<div class="sub-head">${L('GROW と WASTE（年ごと）', 'GROW and WASTE by year')}</div>
       <div class="years" role="img" aria-label="${esc(yearAria)}">${bars}</div>
-      <div class="year-labels">${years.map((y) => `<span>${y.y}</span>`).join('')}</div>
-    </section>` : ''}
+      <div class="year-labels">${years.map((y) => `<span>${y.y}</span>`).join('')}</div>` : ''}
+    </section>
     <section class="group" style="margin-top:12px">
       <button class="row plain" data-action="year-review" data-year="${thisYear}">
         <span class="main"><span class="title">${L(`${thisYear}年の足あと`, `Your ${thisYear}`)}</span><span class="sub">${L('1年のまとめ', 'The year in review')}</span></span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
     </section>`;
+}
+
+/** One category's records for the month shown in Insights. */
+function viewReportList() {
+  const c = catById(state.reportList);
+  const m = state.reportMonth;
+  const items = state.entries.filter((e) => e.categoryId === c.id && e.date.startsWith(m));
+  const sum = items.reduce((s, e) => s + e.amount, 0);
+  const r = breakdown(state.entries, state.categories, state.budget, m).find((x) => x.category.id === c.id);
+  const lim = c.kind === 'variable' ? r?.limit ?? 0 : 0;
+  return `
+    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="report-list-close">${ICON.left}${L('分析', 'Insights')}</button></div>
+    <h1 class="large-title">${esc(cname(c))}</h1>
+    <section class="group pad" style="margin-top:12px">
+      <div class="rec-total"><span>${monthLabel(m)} · ${count(items.length, '件', 'record')}</span><span>${yen(sum)}</span></div>
+      ${lim ? `<div class="rec-budget">${L(`予算 ${yen(lim)}`, `Budget ${yen(lim)}`)} · ${sum > lim ? `<span class="over">${L(`超過 ${yen(sum - lim)}`, `Over ${yen(sum - lim)}`)}</span>` : L(`残り ${yen(lim - sum)}`, `${yen(lim - sum)} left`)}</div>` : ''}
+    </section>
+    ${items.length ? dayGroups(items) : `<section class="group" style="margin-top:12px"><div class="empty">${L('この月の記録はありません。', 'No records this month.')}</div></section>`}`;
 }
 
 /** Recurring payments planned per month for a fixed category (savings are not spending). */
@@ -817,7 +888,7 @@ function viewHelp() {
       <p>先取り貯蓄は、支出には数えずに、毎月いくら未来に回しているかだけを表示します。</p>`, `<p>Add rent, utilities, subscriptions and so on in Recurring, and they’re recorded automatically on the day they’re paid.</p>
       <p>A few days before a subscription renews, Home lets you know — a good moment to ask whether to keep it.</p>
       <p>Savings aren’t counted as spending; they only show how much you put toward the future each month.</p>`))}
-    ${part(L('分析', 'Insights'), L('<p>月ごとの使い方、今月のペース、カテゴリの内訳、GROW と WASTE の年ごとの移り変わりを見られます。</p>', '<p>See how you spend each month, this month’s pace, the split by category, and how GROW and WASTE change year by year.</p>'))}
+    ${part(L('分析', 'Insights'), L('<p>ホームの「今月の予算」をタップしても開きます。月ごとに、ふだんの出費が予算に対してどうだったか、カテゴリごとの予算と実際、月ごとの移り変わり（赤い数字は予算オーバーの月）、GROW と WASTE を見られます。カテゴリをタップすると、その月の記録が出ます。</p>', '<p>Tapping This month’s budget on Home opens it too. For each month it shows everyday spending against the budget, each category against its own budget, how spending changes month by month (red numbers are months over budget), and GROW and WASTE. Tap a category to see its records for the month.</p>'))}
     ${part(L('データ', 'Data'), L(`<p>データはこの端末の中だけにあり、どこにも送りません。そのぶん、端末をなくすと消えてしまいます。</p>
       <p>設定の「バックアップを書き出す」で、ときどき「ファイル」や AirDrop に残してください。30日以上バックアップがないと、設定に点が付きます。</p>
       <p>iPhone では、Safari の共有ボタンから「ホーム画面に追加」して使うと、データが消えにくくなります。</p>`, `<p>Your data stays on this device and is never sent anywhere. That also means it’s gone if you lose the device.</p>
@@ -910,10 +981,17 @@ function applyLang() {
   document.querySelector('.tabbar .add')?.setAttribute('aria-label', L('支出を記録する', 'Record spending'));
 }
 
-const viewFor = () => (state.tab === 'report' ? viewReport() : state.tab === 'settings' ? viewSettings() : state.tab === 'recurring' ? viewRecurring() : viewToday());
+const viewFor = () => (state.tab === 'report' ? (state.reportList && catById(state.reportList) ? viewReportList() : viewReport()) : state.tab === 'settings' ? viewSettings() : state.tab === 'recurring' ? viewRecurring() : viewToday());
 function render() {
   const main = $('#main');
   main.innerHTML = viewFor();
+  // The monthly chart scrolls sideways: bring the month shown into the middle (the latest sits at the right end).
+  const trend = main.querySelector('.trend2');
+  const on = trend?.querySelector('.tcol.on');
+  if (on) trend.scrollLeft += on.getBoundingClientRect().left - trend.getBoundingClientRect().left - (trend.clientWidth - on.offsetWidth) / 2;
+  const chips = main.querySelector('.trend-chips');
+  const chip = chips?.querySelector('[aria-pressed="true"]');
+  if (chip) chips.scrollLeft += chip.getBoundingClientRect().left - chips.getBoundingClientRect().left - (chips.clientWidth - chip.offsetWidth) / 2;
   for (const b of document.querySelectorAll('.tabbar button')) b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false');
   const settingsTab = document.querySelector('.tabbar [data-tab=settings]');
   settingsTab?.classList.toggle('has-dot', needsBackup());
@@ -1759,7 +1837,10 @@ document.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
-  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; state.homeView = 'main'; render(); scrollTo(0, 0); }
+  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; state.homeView = 'main'; state.reportList = null; render(); scrollTo(0, 0); }
+  else if (a === 'open-insights') { state.tab = 'report'; state.reportMonth = monthOf(new Date()); state.reportCat = null; state.reportList = null; render(); scrollTo(0, 0); }
+  else if (a === 'cat-records') { state.reportScroll = scrollY; state.reportList = el.dataset.cat; render(); scrollTo(0, 0); }
+  else if (a === 'report-list-close') { state.reportList = null; render(); scrollTo(0, state.reportScroll); }
   else if (a === 'open-budget') { state.tab = 'settings'; state.settingsView = 'budget'; render(); scrollTo(0, 0); }
   else if (a === 'home-view') { state.homeView = el.dataset.view; if (el.dataset.view === 'records') { state.recQuery = ''; state.recMonth = monthOf(new Date()); } render(); scrollTo(0, 0); }
   else if (a === 'rec-month') { state.recMonth = addMonths(state.recMonth, Number(el.dataset.step)); $('#rec-body').innerHTML = recordsBody(); }
@@ -1810,10 +1891,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'suggest-edit') { sheet.editSuggest = !sheet.editSuggest; refreshSheet(); }
   else if (a === 'month') { state.reportMonth = addMonths(state.reportMonth, Number(el.dataset.step)); render(); }
   else if (a === 'month-pick') { state.reportMonth = el.dataset.month; render(); }
-  else if (a === 'cat-pick') {
-    state.reportCat = el.dataset.cat; render();
-    document.querySelector('.cat-trend')?.closest('section')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }
+  else if (a === 'trend-cat') { state.reportCat = el.dataset.cat || null; render(); }
   else if (a === 'theme') { state.settings.theme = el.dataset.themeValue; applyTheme(); await saveSettings(); render(); }
   else if (a === 'lang') { state.settings.lang = el.dataset.lang; applyLang(); await saveSettings(); render(); }
   else if (a === 'r-new') {
@@ -1936,6 +2014,7 @@ async function swipeDelete(row) {
 function backStep() {
   if (!$('#sheet').hidden || $('#welcome')) return null;
   if (state.tab === 'today' && state.homeView === 'records') return () => { state.homeView = 'main'; };
+  if (state.tab === 'report' && state.reportList) return () => { state.reportList = null; return state.reportScroll; };
   if (state.tab === 'settings' && state.settingsView === 'month' && state.settingsFrom === 'budget') return () => { state.settingsView = 'budget'; state.settingsFrom = 'main'; };
   if (state.tab === 'settings' && state.settingsView !== 'main') return () => { state.settingsView = 'main'; };
   return null;
@@ -1949,7 +2028,7 @@ function backStep() {
   // The screen being returned to waits underneath, a little to the left and dimmed, as on iOS.
   const startEdge = () => {
     mode = 'edge';
-    const saved = { homeView: state.homeView, settingsView: state.settingsView, settingsFrom: state.settingsFrom };
+    const saved = { homeView: state.homeView, settingsView: state.settingsView, settingsFrom: state.settingsFrom, reportList: state.reportList };
     step(); const html = viewFor(); Object.assign(state, saved);
     peek = document.createElement('div');
     peek.className = 'peek'; peek.setAttribute('aria-hidden', 'true');
@@ -1971,7 +2050,7 @@ function backStep() {
     setTimeout(() => {
       shade.remove();
       main.classList.remove('edge-drag'); main.style.transition = main.style.transform = '';
-      if (go) { back(); render(); scrollTo(0, 0); }
+      if (go) { const y = back(); render(); scrollTo(0, typeof y === 'number' ? y : 0); }
     }, calm() ? 0 : 250);
     peek = null;
   };
