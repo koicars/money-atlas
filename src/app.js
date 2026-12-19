@@ -490,7 +490,7 @@ function budgetRow(r, kind, max, slots, groupSum, m) {
   }
   const hue = kind === 'variable' ? `c${slots[c.id] ?? 0}` : 'cf';
   return `<button class="row plain bud-row" data-action="cat-records" data-cat="${esc(c.id)}" aria-label="${esc(`${cname(c)} ${yen(amt)}${said ? L('、', ', ') + said : ''}${L('。記録を見る', '. Shows its records')}`)}">
-      <span class="bud-top"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="amount">${yen(amt)}</span></span>
+      <span class="bud-top"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="amount">${yen(amt)}${lim > 0 ? `<span class="of"> / ${yen(lim)}</span>` : ''}</span></span>
       <span class="bud-line" aria-hidden="true">
         <span class="bud-bar">${lim > 0 ? `<span class="bud-cap" style="width:${pctOf(lim, max)}%"></span>` : ''}${inside > 0 ? `<span class="bud-fill ${hue}" style="width:max(3px, ${pctOf(inside, max)}%)"></span>` : ''}${past > 0 ? `<span class="bud-over" style="left:calc(${pctOf(lim, max)}% + 2px);width:max(3px, calc(${pctOf(past, max)}% - 2px))"></span>` : ''}</span>
         <span class="bud-note">${note}</span>
