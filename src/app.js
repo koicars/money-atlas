@@ -484,15 +484,23 @@ function budgetRow(r, kind, max, slots, groupSum, m) {
   } else if (lim > 0) {
     note = past > 0 ? `<span class="over">${L('超過', 'Over')} ${yen(past)}</span>` : L(`残り ${yen(lim - amt)}`, `${yen(lim - amt)} left`);
     said = L(`予算 ${yen(lim)}、`, `budget ${yen(lim)}, `) + (past > 0 ? L(`${yen(past)} 超過`, `${yen(past)} over`) : L(`残り ${yen(lim - amt)}`, `${yen(lim - amt)} left`));
+  } else if (kind === 'variable' && budgetBy() === 'category') {
+    note = L('予算なし', 'No budget');
+    said = note;
   } else {
     note = `${Math.round((amt / Math.max(1, groupSum)) * 100)}%`;
     said = L(`ふだんの出費の${note}`, `${note} of everyday spending`);
   }
+  // A category with its own budget is measured against it alone, so one big month elsewhere never
+  // squashes it: the outlined box is the budget, and when spending goes past it the bar runs on in red
+  // while the box shrinks to show by how much. With one overall amount, the rows share one scale.
+  const share = kind === 'variable' && budgetBy() === 'total';
+  const scale = lim > 0 ? Math.max(amt, lim) : share ? max : 0;
   const hue = kind === 'variable' ? `c${slots[c.id] ?? 0}` : 'cf';
   return `<button class="row plain bud-row" data-action="cat-records" data-cat="${esc(c.id)}" aria-label="${esc(`${cname(c)} ${yen(amt)}${said ? L('、', ', ') + said : ''}${L('。記録を見る', '. Shows its records')}`)}">
       <span class="bud-top"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="amount">${yen(amt)}${lim > 0 ? `<span class="of"> / ${yen(lim)}</span>` : ''}</span></span>
       <span class="bud-line" aria-hidden="true">
-        <span class="bud-bar">${lim > 0 ? `<span class="bud-cap" style="width:${pctOf(lim, max)}%"></span>` : ''}${inside > 0 ? `<span class="bud-fill ${hue}" style="width:max(3px, ${pctOf(inside, max)}%)"></span>` : ''}${past > 0 ? `<span class="bud-over" style="left:calc(${pctOf(lim, max)}% + 2px);width:max(3px, calc(${pctOf(past, max)}% - 2px))"></span>` : ''}</span>
+        <span class="bud-bar">${!scale ? '' : `${lim > 0 ? `<span class="bud-cap" style="width:max(4px, ${pctOf(lim, scale)}%)"></span>` : ''}${inside > 0 ? `<span class="bud-fill ${hue}" style="width:max(4px, ${pctOf(inside, scale)}%)"></span>` : ''}${past > 0 ? `<span class="bud-over" style="left:calc(max(4px, ${pctOf(lim, scale)}%) + 2px);right:0"></span>` : ''}`}</span>
         <span class="bud-note">${note}</span>
       </span>
       <span class="chev" aria-hidden="true">${ICON.right}</span>
