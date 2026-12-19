@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.26.2';
+const VERSION = '0.26.3';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -1159,7 +1159,7 @@ function sheetMarkup() {
       <div class="amount-display" aria-live="polite">${amountMarkup()}</div>
       <div class="amount-hint">${esc(sheetHint())}</div>
       <div class="cat-grid" role="group" aria-label="${L('カテゴリ', 'Category')}">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(cname(c))}</span></button>`).join('')}</div>
-      <div class="seg" role="group" aria-label="${L('タグ', 'Tag')}" style="margin-top:10px">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="${L('タグ', 'Tag')}" style="margin-top:10px">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}"><i class="tdot" aria-hidden="true"></i>${TAG_LABEL[t]}</button>`).join('')}</div>
       ${showTagHint() ? `<p class="tag-hint tag-${sheet.tag}">${TAG_HINT[sheet.tag]}</p>` : ''}
       <section class="group" style="margin-top:10px">
         <label class="field-row date-row"><span>${L('日付', 'Date')}</span><span class="date-chip">${dateChipLabel(sheet.date)}${ICON.down}<input type="date" data-field="date" value="${esc(sheet.date)}" max="${today()}" aria-label="${L('日付', 'Date')}"></span></label>
@@ -1492,7 +1492,7 @@ function recurringMarkup() {
       <div class="section-head" style="padding-left:4px"><span>${L('カテゴリ', 'Category')}</span></div>
       <div class="chips" style="padding-top:0">${cats.map((c) => `<button class="chip" data-action="r-cat" data-cat="${esc(c.id)}" aria-pressed="${r.categoryId === c.id}">${iconSvg(c.icon, 16)}${esc(cname(c))}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>${L('タグ', 'Tag')}</span></div>
-      <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="r-tag" data-v="${t}" aria-pressed="${r.tag === t}">${TAG_LABEL[t]}</button>`).join('')}</div>
+      <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="r-tag" data-v="${t}" aria-pressed="${r.tag === t}"><i class="tdot" aria-hidden="true"></i>${TAG_LABEL[t]}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>${L('更新前のお知らせ（アプリ内）', 'Reminder before renewal (in the app)')}</span></div>
       ${seg('r-remind', r.remindDaysBefore ?? 'none', [['none', L('なし', 'None')], ['1', L('前日', '1 day')], ['3', L('3日前', '3 days')], ['7', L('7日前', '7 days')]])}`}` : ''}
       ${r.isNew ? '' : `

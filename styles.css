@@ -34,6 +34,7 @@
   --cat-0: #aeaeb2; --cat-1: #257de0; --cat-2: #00b894; --cat-3: #f2a600; --cat-4: #ee7fac; --cat-5: #6a4ce2;
   --c-need: #c7c7cc; --c-grow: #2e8b62; --c-waste: #c9553b; --c-line: #b08d4f; --c-soft: #ddc79f; --c-fixed: #efe8da;
   --seg-track: #eeeef0; --seg-thumb: #ffffff;
+  --tag-grow: #287a56; --tag-waste: #b84b33; --tag-on: #ffffff;   /* the chosen GROW / WASTE: the chart colours, a step darker for white text */
   --kb-bg: #d1d3d9; --kb-key: #ffffff; --kb-shadow: #898a8d; --kb-ink: #000000;
   --bar-bg: rgba(249, 249, 249, .94); --bar-ink: #76767b;
 
@@ -62,6 +63,7 @@
     --cat-0: #636366; --cat-1: #338ced; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --cat-5: #9887ef;
     --c-need: #5a5a5f; --c-grow: #4fb383; --c-waste: #e0704f; --c-line: #c9a66b; --c-soft: #6b5a3a; --c-fixed: #2a2620;
   --seg-track: #1c1c1e; --seg-thumb: #636366;
+  --tag-grow: #4fb383; --tag-waste: #e0704f; --tag-on: #000000;
     --kb-bg: #2b2b2d; --kb-key: #6b6b6e; --kb-shadow: #1a1a1a; --kb-ink: #ffffff;
     --bar-bg: rgba(22, 22, 22, .94); --bar-ink: #98989f;
   }
@@ -76,6 +78,7 @@
   --cat-0: #636366; --cat-1: #338ced; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --cat-5: #9887ef;
     --c-need: #5a5a5f; --c-grow: #4fb383; --c-waste: #e0704f; --c-line: #c9a66b; --c-soft: #6b5a3a; --c-fixed: #2a2620;
   --seg-track: #1c1c1e; --seg-thumb: #636366;
+  --tag-grow: #4fb383; --tag-waste: #e0704f; --tag-on: #000000;
   --kb-bg: #2b2b2d; --kb-key: #6b6b6e; --kb-shadow: #1a1a1a; --kb-ink: #ffffff;
   --bar-bg: rgba(22, 22, 22, .94); --bar-ink: #98989f;
 }
@@ -266,6 +269,16 @@ a { color: var(--brand-ink); }
 .seg button { border: none; background: none; min-height: 32px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .seg button[aria-pressed="true"] { background: var(--seg-thumb); box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 1px 1px rgba(0, 0, 0, .04); }
 .seg button[aria-pressed="true"].tag-need { color: var(--ink); }
+/* NEED · GROW · WASTE wear the same colours as the charts: a dot on each, and the chosen GROW or WASTE filled. */
+.seg button[class^="tag-"] { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.seg .tdot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.seg .tag-need .tdot { background: var(--c-need); }
+.seg .tag-grow .tdot { background: var(--c-grow); }
+.seg .tag-waste .tdot { background: var(--c-waste); }
+.seg button.tag-grow[aria-pressed="true"] { color: var(--tag-on); background: var(--tag-grow); }
+.seg button.tag-waste[aria-pressed="true"] { color: var(--tag-on); background: var(--tag-waste); }
+.seg button.tag-grow[aria-pressed="true"] .tdot, .seg button.tag-waste[aria-pressed="true"] .tdot { background: currentColor; opacity: .85; }
+.seg button.tag-need[aria-pressed="true"] .tdot { background: var(--ink-soft); }
 
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 2px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
