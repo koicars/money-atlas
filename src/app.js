@@ -539,7 +539,13 @@ function everydayTrend(m, slots) {
   const only = state.reportCat && ids.has(state.reportCat) ? state.reportCat : null;
   if (!only) state.reportCat = null;
   const series = everydaySeries({ entries: state.entries, categories: state.categories, budget: state.budget, endMonth: now, n, only, byCategory: budgetBy() === 'category', from: budgetFrom() });
-  const max = niceMax(Math.max(1, ...series.map((r) => Math.max(r.total, r.budget))) * 1.15);
+  // One huge month (a one-off purchase, say) would flatten every other column. The scale follows the
+  // ordinary months: totals are judged against the other totals and budgets against the other budgets,
+  // and a month that still does not fit is drawn cut (≈), with its real total on top.
+  const median = (xs) => { const v = xs.filter((x) => x > 0).sort((a, b) => a - b); return v.length >= 4 ? v[Math.floor((v.length - 1) / 2)] : Infinity; };
+  const mTotal = median(series.map((r) => r.total)), mBudget = median(series.map((r) => r.budget));
+  const max = niceMax(Math.max(1, ...series.map((r) => Math.max(r.total > mTotal * 2.5 ? 0 : r.total, r.budget > mBudget * 2.5 ? 0 : r.budget))) * 1.15);
+  const anyCut = series.some((r) => r.total > max);
   const anyBudget = series.some((r) => r.budget > 0);
   const anyOver = series.some((r) => r.budget > 0 && r.total > r.budget);
 
@@ -550,12 +556,15 @@ function everydayTrend(m, slots) {
     parts.sort((a, b) => a[0] - b[0]);
     if (grey) parts.push([0, grey]);
     const over = r.budget > 0 && r.total > r.budget;
+    const cut = r.total > max;
+    const h = cut ? '90' : pctOf(r.total, max);
     const yr = r.month.endsWith('-01') ? `<small>${r.month.slice(0, 4)}</small>` : '';
     return `<button class="tcol${r.month === m ? ' on' : ''}" data-action="month-pick" data-month="${r.month}" aria-pressed="${r.month === m}" aria-label="${esc(`${monthLabel(r.month)} ${yen(r.total)}${r.budget ? L(`、予算 ${yen(r.budget)}`, `, budget ${yen(r.budget)}`) : ''}${over ? L('、予算オーバー', ', over budget') : ''}`)}">
         <span class="plot">
-          ${r.budget ? `<span class="tbud" style="bottom:${pctOf(r.budget, max)}%"></span>` : ''}
-          ${r.total ? `<span class="tstack" style="height:${pctOf(r.total, max)}%">${parts.map(([s, v]) => `<i class="c${s}" style="flex-grow:${v}"></i>`).join('')}</span>
-          <span class="tcap${over ? ' over' : ''}" style="bottom:${pctOf(r.total, max)}%">${num(r.total)}</span>` : ''}
+          ${r.budget && r.budget <= max ? `<span class="tbud" style="bottom:${pctOf(r.budget, max)}%"></span>` : ''}
+          ${r.total ? `<span class="tstack" style="height:${h}%">${parts.map(([s, v]) => `<i class="c${s}" style="flex-grow:${v}"></i>`).join('')}</span>
+          ${cut ? '<span class="tcut" aria-hidden="true"></span>' : ''}
+          <span class="tcap${over ? ' over' : ''}" style="bottom:${h}%">${num(r.total)}</span>` : ''}
         </span>
         <span class="m">${yr}<span>${monthShort(r.month)}</span></span>
       </button>`;
@@ -571,7 +580,7 @@ function everydayTrend(m, slots) {
     <div class="chips trend-chips" role="group" aria-label="${L('カテゴリで絞り込む', 'Filter by category')}">${chips}</div>
     <section class="group pad">
       <div class="trend2" role="group" aria-label="${L('月ごとのふだんの出費', 'Everyday spending by month')}">${cols}</div>
-      ${anyBudget ? `<div class="chart-legend"><span><i class="swatch line-budget"></i>${L('予算', 'Budget')}</span>${anyOver ? `<span><b class="over-key">${L('赤い数字', 'Red')}</b>${L('は予算オーバー', ' = over budget')}</span>` : ''}</div>` : ''}
+      ${anyBudget || anyCut ? `<div class="chart-legend">${anyBudget ? `<span><i class="swatch line-budget"></i>${L('予算', 'Budget')}</span>` : ''}${anyOver ? `<span><b class="over-key">${L('赤い数字', 'Red')}</b>${L('は予算オーバー', ' = over budget')}</span>` : ''}${anyCut ? `<span><i class="swatch cut"></i>${L('途中を省略', 'Shortened to fit')}</span>` : ''}</div>` : ''}
     </section>`;
 }
 
@@ -592,9 +601,15 @@ function viewReport() {
   const firstYear = Number(state.entries.at(-1)?.date.slice(0, 4) ?? thisYear);
   const years = [];
   for (let y = Math.max(thisYear - 5, firstYear); y <= thisYear; y++) years.push({ y, ...tagTotals(state.entries, String(y)) });
+  // One row per year, amounts written out: a big year never leaves the others as unreadable stubs.
+  // The first year says when it began, so a short first year does not look like a thrifty one.
   const max = Math.max(1, ...years.map((y) => Math.max(y.grow, y.waste)));
-  const bars = years.map((y) => `<div class="col"><span class="seg-grow" style="height:${(y.grow / max) * 100}%"></span><span class="seg-waste" style="height:${(y.waste / max) * 100}%"></span></div>`).join('');
-  const yearAria = years.map((y) => L(`${y.y}年 GROW ${num(y.grow)}円 WASTE ${num(y.waste)}円`, `${y.y}: GROW ¥${num(y.grow)}, WASTE ¥${num(y.waste)}`)).join(L('、', '; '));
+  const firstMonth = Number(state.entries.at(-1)?.date.slice(5, 7) ?? 1);
+  const bar = (k, v) => `<span class="ybar"><i class="seg-${k}" style="width:${v ? `max(3px, ${pctOf(v, max)}%)` : '0'}"></i></span><b>${yen(v)}</b>`;
+  const yearRows = years.map((y) => `<div class="yrow" role="img" aria-label="${esc(L(`${y.y}年 GROW ${num(y.grow)}円 WASTE ${num(y.waste)}円`, `${y.y}: GROW ¥${num(y.grow)}, WASTE ¥${num(y.waste)}`))}">
+      <span class="yy">${y.y}${y.y === firstYear && firstMonth > 1 ? `<small>${L(`${firstMonth}月〜`, `from ${monthShort(`${y.y}-${String(firstMonth).padStart(2, '0')}`)}`)}</small>` : ''}</span>
+      <span class="ylines"><span class="yline">${bar('grow', y.grow)}</span><span class="yline">${bar('waste', y.waste)}</span></span>
+    </div>`).join('');
 
   return `
     <div class="topbar"></div>
@@ -620,8 +635,7 @@ function viewReport() {
         <span><i class="dot seg-waste"></i>WASTE<b>${yen(t.waste)}</b></span>
       </div>
       ${years.length > 1 ? `<div class="sub-head">${L('GROW と WASTE（年ごと）', 'GROW and WASTE by year')}</div>
-      <div class="years" role="img" aria-label="${esc(yearAria)}">${bars}</div>
-      <div class="year-labels">${years.map((y) => `<span>${y.y}</span>`).join('')}</div>` : ''}
+      <div class="yrows">${yearRows}</div>` : ''}
     </section>
     <section class="group" style="margin-top:12px">
       <button class="row plain" data-action="year-review" data-year="${thisYear}">
