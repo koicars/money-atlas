@@ -27,7 +27,7 @@ export function breakdown(entries, categories, budget, month) {
  * Months before `from` (when budgeting started) have no budget. With `only`, just that category,
  * measured against its own budget when the budget is set per category (`byCategory`).
  */
-export function everydaySeries({ entries, categories, budget, endMonth, n = 12, only = null, byCategory = false, from = null }) {
+export function everydaySeries({ entries, skips = [], categories, budget, endMonth, n = 12, only = null, byCategory = false, from = null }) {
   const ids = new Set(categories.filter((c) => c.kind === 'variable' && !c.archived).map((c) => c.id));
   const start = addMonths(endMonth, -(n - 1));
   const rows = new Map();
@@ -41,7 +41,7 @@ export function everydaySeries({ entries, categories, budget, endMonth, n = 12, 
   }
   for (const r of rows.values()) {
     if (!from || r.month < from) continue;
-    r.budget = !only ? everydayBudget({ budget, categories, entries, month: r.month }) : byCategory ? budgetFor(budget, only, r.month) : 0;
+    r.budget = !only ? everydayBudget({ budget, categories, entries, skips, month: r.month }) : byCategory ? budgetFor(budget, only, r.month) : 0;
   }
   return [...rows.values()];
 }

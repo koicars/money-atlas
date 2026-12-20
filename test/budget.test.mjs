@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare, everydayBudget, carryIn, fundStatus } from '../src/budget.js';
+import { addMonths, daysInMonth, budgetFor, carryInto, todaySummary, tagTotals, growShare, everydayBudget, carryIn, fundStatus, leftoverChain, goalStatus, daysBetween } from '../src/budget.js';
 
 const cats = [
   { id: 'food', kind: 'variable', carryover: 'reset' },
@@ -188,4 +188,72 @@ test('a ¥0 fund that was never switched on here has no balance to show', () => 
   assert.equal(s.shown, false);
   assert.equal(s.goal, null);
   assert.equal(s.monthsToGoal, null);
+});
+
+// ---------- skips and goals ----------
+const sk = (date, categoryId, amount, goalId = 'car') => ({ id: date + amount, date, categoryId, amount, goalId });
+const withCar = [...cats, { id: 'car', kind: 'sinking', carryover: 'both', fundFrom: '2026-12', goal: { name: 'Bike', amount: 300000, by: '2028-06-30', start: 120000 } }];
+
+test('a skip comes off the month as if spent, without counting as spending', () => {
+  const budget = { by: 'total', simple: 60000, standard: {} };
+  const entries = [e('2026-12-01', 'food', 10000), e('2026-12-10', 'food', 1000)];
+  const skips = [sk('2026-12-05', 'food', 600), sk('2026-12-10', 'food', 400)];
+  const s = todaySummary({ budget, categories: withCar, entries, skips, today: '2026-12-10' });
+  assert.equal(s.spent, 11000);
+  assert.equal(s.moved, 1000);
+  assert.equal(s.left, 48000);
+  // This morning: 60,000 − 10,000 − 600 = 49,400 over 22 days = 2,245; today 1,000 spent and 400 skipped.
+  assert.equal(s.perDay, 2245);
+  assert.equal(s.today, 845);
+  // A skip of something in a fund comes from that fund, not from the everyday budget.
+  const s2 = todaySummary({ budget, categories: withCar, entries, skips: [sk('2026-12-05', 'clothing', 9000)], today: '2026-12-10' });
+  assert.equal(s2.moved, 0);
+});
+
+test('leftovers: carried on normally, or sent to a goal from a chosen month', () => {
+  const base = { by: 'total', simple: 60000, standard: {} };
+  const entries = [e('2026-10-05', 'food', 50000), e('2026-11-05', 'food', 40000), e('2026-12-05', 'food', 70000)];
+  const skips = [sk('2026-11-20', 'food', 5000)];
+  const carryOnly = { ...base, carry: { on: true, from: '2026-10' } };
+  // Oct leaves 10,000; Nov 60,000 + 10,000 − 40,000 − 5,000 skipped = 25,000.
+  assert.equal(carryIn({ budget: carryOnly, categories: withCar, entries, skips, month: '2026-12' }), 25000);
+  // From November on, leftovers go to the car goal: Oct's 10,000 still carries into Nov,
+  // Nov's 25,000 goes to the goal, and Dec starts from its own budget.
+  const routed = { ...base, carry: { on: true, from: '2026-10', to: { id: 'car', from: '2026-11' } } };
+  const dec = leftoverChain({ budget: routed, categories: withCar, entries, skips, month: '2026-12' });
+  assert.deepEqual([dec.carry, dec.routed, dec.byMonth['2026-11']], [0, 25000, 25000]);
+  // December goes over (60,000 − 70,000): nothing more for the goal, and no debt.
+  const jan = leftoverChain({ budget: routed, categories: withCar, entries, skips, month: '2027-01' });
+  assert.deepEqual([jan.carry, jan.routed], [0, 25000]);
+  // Carry-over off: nothing goes anywhere.
+  assert.equal(leftoverChain({ budget: { ...routed, carry: { ...routed.carry, on: false } }, categories: withCar, entries, skips, month: '2027-01' }).routed, 0);
+});
+
+test('a goal fills from what was saved before, the fund, routed leftovers and skips', () => {
+  const budget = { by: 'total', simple: 60000, standard: { car: 8000 }, carry: { on: true, from: '2026-12', to: { id: 'car', from: '2026-12' } } };
+  const car = withCar.find((c) => c.id === 'car');
+  const entries = [e('2026-12-03', 'food', 52000), e('2027-01-04', 'car', 3000)];
+  const skips = [sk('2026-12-05', 'food', 600), sk('2026-12-14', 'hobby', 5000), sk('2027-01-02', 'food', 1000)];
+  const g = goalStatus({ budget, category: car, categories: withCar, entries, skips, today: '2027-01-10' });
+  // Fund: Dec 8,000 + Jan 8,000 − 3,000 = 13,000. Leftover routed from Dec: 60,000 − 52,000 − 5,600 = 2,400.
+  // Skips: 6,600. Before: 120,000.
+  assert.equal(g.saved, 120000 + 13000 + 2400 + 6600);
+  assert.equal(g.toGo, 300000 - g.saved);
+  assert.equal(g.skippedThisMonth, 1000);
+  assert.deepEqual(g.last, { month: '2026-12', fromBudget: 8000 + 2400, skipped: 5600, spent: 0, total: 16000 });
+  assert.equal(g.daysLeft, daysBetween('2027-01-10', '2028-06-30'));
+  assert.equal(g.perDay, Math.ceil(g.toGo / g.daysLeft));
+  assert.ok(g.perWeek >= g.perDay * 7 - 7 && g.perWeek <= g.perDay * 7);
+  assert.equal(g.perMonth, Math.ceil(g.toGo / Math.round(g.daysLeft / 30.4375)));
+});
+
+test('pace to a date: ¥180,000 to go by 30 Jun 2028 from 19 Dec 2026', () => {
+  const bike = { id: 'bike', kind: 'sinking', fundFrom: '2026-12', goal: { amount: 300000, by: '2028-06-30', start: 120000 } };
+  const g = goalStatus({ budget: { standard: {} }, category: bike, categories: [bike], entries: [], skips: [], today: '2026-12-19' });
+  assert.equal(g.toGo, 180000);
+  assert.equal(g.daysLeft, 559);
+  assert.equal(g.perDay, 323);
+  assert.equal(g.perWeek, 2255);
+  assert.equal(g.perMonth, 10000);
+  assert.equal(Math.round(g.progress * 1000) / 10, 40);
 });

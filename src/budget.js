@@ -104,26 +104,49 @@ export function everydayBase({ budget, categories, month }) {
   return variable.reduce((s, c) => s + budgetFor(budget, c.id, month), 0);
 }
 
+/** Skips (money not spent and put toward a goal) that come off the everyday budget, per month. */
+function everydaySkipsByMonth(skips, categories) {
+  const notEveryday = new Set(categories.filter((c) => c.kind === 'sinking' || c.kind === 'fixed').map((c) => c.id));
+  const out = {};
+  for (const s of skips) if (!notEveryday.has(s.categoryId)) { const m = s.date.slice(0, 7); out[m] = (out[m] ?? 0) + s.amount; }
+  return out;
+}
+
 /**
- * What last month's leftover adds to `month`, while carry-over is on (`budget.carry = { on, from }`).
- * It counts from the month `from` (the month before the switch was turned on): each month's
- * everyday budget plus what it received, minus what it spent, goes on to the next month.
- * Only leftovers carry: a month that goes over budget passes on nothing, never a debt.
+ * Where each month's everyday leftover went, while carry-over is on (`budget.carry = { on, from, to }`).
+ * Counting starts with the month `from` (the month before the switch was turned on): each month's
+ * everyday budget plus what it received, minus what it spent and what was put toward a goal
+ * (skips), is its leftover. Only leftovers count: a month that goes over passes on nothing.
+ * Normally the leftover goes on to the next month. From the month `to.from` on, it goes to the goal
+ * `to.id` instead, and the next month starts from its own budget.
+ * @returns {{ carry:number, routed:number, routedId:string|null, byMonth:Object<string, number> }}
+ *   carry: what rolls into `month`; routed: what the goal has received before `month`.
  */
-export function carryIn({ budget, categories, entries, month }) {
-  const from = budget.carry?.on ? budget.carry.from : null;
-  if (!from || month <= from) return 0;
+export function leftoverChain({ budget, categories, entries, skips = [], month }) {
+  const on = !!budget.carry?.on;
+  const from = on ? budget.carry.from : null;
+  const to = on && budget.carry.to?.id ? budget.carry.to : null;
+  const out = { carry: 0, routed: 0, routedId: to?.id ?? null, byMonth: {} };
+  if (!from || month <= from) return out;
   const ids = new Set(everydayCategories(categories).map((c) => c.id));
   const spent = {};
   for (const e of entries) {
     const m = e.date.slice(0, 7);
     if (m >= from && m < month && ids.has(e.categoryId)) spent[m] = (spent[m] ?? 0) + e.amount;
   }
+  const moved = everydaySkipsByMonth(skips, categories);
   let carry = 0;
   for (let m = from; m < month; m = addMonths(m, 1)) {
-    carry = Math.max(0, carry + everydayBase({ budget, categories, month: m }) - (spent[m] ?? 0));
+    const left = Math.max(0, carry + everydayBase({ budget, categories, month: m }) - (spent[m] ?? 0) - (moved[m] ?? 0));
+    if (to && m >= to.from) { out.routed += left; out.byMonth[m] = left; carry = 0; } else carry = left;
   }
-  return carry;
+  out.carry = carry;
+  return out;
+}
+
+/** What last month's leftover adds to `month` (0 while the leftovers go to a goal). */
+export function carryIn(args) {
+  return leftoverChain(args).carry;
 }
 
 /**
@@ -136,14 +159,15 @@ export function everydayBudget(args) {
 }
 
 /**
- * The numbers behind the Today screen.
- * @returns {{ budget:number, perDay:number, spent:number, left:number, daysLeft:number, today:number, spentToday:number, ratio:number }}
+ * The numbers behind the Today screen. A skip (money not spent and put toward a goal) comes off
+ * the month's budget as if it had been spent: it is in `moved`, not in `spent`.
+ * @returns {{ budget:number, perDay:number, spent:number, moved:number, left:number, daysLeft:number, today:number, spentToday:number, ratio:number }}
  */
-export function todaySummary({ budget, categories, entries, today }) {
+export function todaySummary({ budget, categories, entries, skips = [], today }) {
   const month = monthOf(today);
   const variable = everydayCategories(categories);
   const ids = new Set(variable.map((c) => c.id));
-  const total = everydayBudget({ budget, categories, entries, month });
+  const total = everydayBudget({ budget, categories, entries, skips, month });
 
   let spent = 0;
   let spentToday = 0;
@@ -152,20 +176,78 @@ export function todaySummary({ budget, categories, entries, today }) {
     spent += e.amount;
     if (e.date === today) spentToday += e.amount;
   }
+  const notEveryday = new Set(categories.filter((c) => c.kind === 'sinking' || c.kind === 'fixed').map((c) => c.id));
+  let moved = 0;
+  let movedToday = 0;
+  for (const s of skips) {
+    if (notEveryday.has(s.categoryId) || !s.date.startsWith(month)) continue;
+    moved += s.amount;
+    if (s.date === today) movedToday += s.amount;
+  }
   const daysLeft = daysInMonth(month) - Number(today.slice(8, 10)) + 1;
   // Spread what was left this morning over the remaining days, then take off today's spending.
-  const leftThisMorning = total - (spent - spentToday);
+  const leftThisMorning = total - (spent - spentToday) - (moved - movedToday);
   const perDay = Math.floor(leftThisMorning / daysLeft);
-  const todayAllowance = perDay - spentToday;
+  const todayAllowance = perDay - spentToday - movedToday;
   return {
     budget: total,
     perDay,
     spent,
-    left: total - spent,
+    moved,
+    left: total - spent - moved,
     daysLeft,
     today: todayAllowance,
     spentToday,
-    ratio: total > 0 ? Math.min(1, Math.max(0, spent / total)) : 0,
+    ratio: total > 0 ? Math.min(1, Math.max(0, (spent + moved) / total)) : 0,
+  };
+}
+
+/** Whole days from `from` to `to` ('YYYY-MM-DD'), counting neither end twice; negative when `to` is past. */
+export function daysBetween(from, to) {
+  return Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 864e5);
+}
+
+/**
+ * Where a goal stands. A goal sits on a fund (a category whose 「余った分を積み立てる」 switch is on)
+ * and fills from three places: the fund's own monthly amount not spent, everyday leftovers when
+ * carry-over sends them to this goal, and skips put toward it. Spending from the fund (and skips
+ * of things in it) takes from it. `goal.start` is what was already saved before (or banked when
+ * the leftovers stopped coming here).
+ */
+export function goalStatus({ budget, category, categories, entries, skips = [], today }) {
+  const month = monthOf(today);
+  const id = category.id;
+  const goal = category.goal ?? {};
+  const fromPot = skips.filter((s) => s.categoryId === id);
+  const potEntries = fromPot.length ? entries.concat(fromPot) : entries;
+  const pot = fundStatus({ budget, category, entries: potEntries, month });
+  const chain = leftoverChain({ budget, categories, entries, skips, month });
+  const routed = chain.routedId === id ? chain.routed : 0;
+  const into = skips.filter((s) => s.goalId === id);
+  const skipped = into.reduce((a, s) => a + s.amount, 0);
+  const saved = (pot.shown ? pot.balance : 0) + (goal.start ?? 0) + skipped + routed;
+  const target = goal.amount > 0 ? goal.amount : 0;
+  const toGo = Math.max(0, target - saved);
+  const daysLeft = goal.by ? Math.max(0, daysBetween(today, goal.by)) : null;
+  const pace = (n) => (toGo > 0 && n > 0 ? Math.ceil(toGo / n) : 0);
+  // Last month, piece by piece: what came in from budgets, what was skipped, what was spent from it.
+  const last = addMonths(month, -1);
+  const counted = (m) => pot.shown && (!category.fundFrom || m >= category.fundFrom);
+  const lastFromBudget = (counted(last) ? budgetFor(budget, id, last) : 0) + (chain.routedId === id ? chain.byMonth[last] ?? 0 : 0);
+  const lastSkipped = into.filter((s) => s.date.startsWith(last)).reduce((a, s) => a + s.amount, 0);
+  const lastSpent = counted(last) ? potEntries.filter((e) => e.categoryId === id && e.date.startsWith(last)).reduce((a, e) => a + e.amount, 0) : 0;
+  return {
+    saved,
+    target,
+    toGo,
+    progress: target > 0 ? Math.min(1, Math.max(0, saved / target)) : 0,
+    reached: target > 0 && saved >= target,
+    daysLeft,
+    perDay: daysLeft ? pace(daysLeft) : 0,
+    perWeek: daysLeft ? pace(daysLeft / 7) : 0,
+    perMonth: daysLeft ? pace(Math.max(1, Math.round(daysLeft / 30.4375))) : 0,
+    skippedThisMonth: into.filter((s) => s.date.startsWith(month)).reduce((a, s) => a + s.amount, 0),
+    last: { month: last, fromBudget: lastFromBudget, skipped: lastSkipped, spent: lastSpent, total: lastFromBudget + lastSkipped - lastSpent },
   };
 }
 
