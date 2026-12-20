@@ -30,6 +30,8 @@
   --waste: #a9533a;            /* WASTE text, warnings */
   --waste-fill: #b0503a;
   --delete-fill: #b0503a;      /* swipe-to-delete; the same in dark mode, where the lighter red is too pale behind white text */
+  --over: #d70015;             /* over budget: a true red, apart from WASTE's terracotta (4.9:1 on the grey boxes) */
+  --over-fill: #ff3b30;        /* over budget in bars */
 
   --cat-0: #aeaeb2; --cat-1: #257de0; --cat-2: #00b894; --cat-3: #f2a600; --cat-4: #ee7fac; --cat-5: #6a4ce2;
   --c-need: #c7c7cc; --c-grow: #2e8b62; --c-waste: #c9553b; --c-line: #b08d4f; --c-soft: #ddc79f; --c-fixed: #efe8da;
@@ -60,6 +62,7 @@
     --hairline: rgba(84, 84, 88, .6); --hairline-soft: rgba(84, 84, 88, .35);
     --brand-ink: #d9b97f; --brand-soft: rgba(201, 166, 107, .18); --on-brand: #000000;
     --grow: #8fc2ac; --grow-fill: #6e9a88; --waste: #e59a80; --waste-fill: #c97a5a;
+    --over: #ff6961; --over-fill: #ff453a;
     --cat-0: #636366; --cat-1: #338ced; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --cat-5: #9887ef;
     --c-need: #5a5a5f; --c-grow: #4fb383; --c-waste: #e0704f; --c-line: #c9a66b; --c-soft: #6b5a3a; --c-fixed: #2a2620;
   --seg-track: #1c1c1e; --seg-thumb: #636366;
@@ -75,6 +78,7 @@
   --hairline: rgba(84, 84, 88, .6); --hairline-soft: rgba(84, 84, 88, .35);
   --brand-ink: #d9b97f; --brand-soft: rgba(201, 166, 107, .18); --on-brand: #000000;
   --grow: #8fc2ac; --grow-fill: #6e9a88; --waste: #e59a80; --waste-fill: #c97a5a;
+  --over: #ff6961; --over-fill: #ff453a;
   --cat-0: #636366; --cat-1: #338ced; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --cat-5: #9887ef;
     --c-need: #5a5a5f; --c-grow: #4fb383; --c-waste: #e0704f; --c-line: #c9a66b; --c-soft: #6b5a3a; --c-fixed: #2a2620;
   --seg-track: #1c1c1e; --seg-thumb: #636366;
@@ -156,7 +160,7 @@ a { color: var(--brand-ink); }
 .fund-row { flex-wrap: wrap; row-gap: 0; padding-bottom: 10px; }
 .fund-detail { flex-basis: 100%; display: flex; flex-direction: column; align-items: stretch; margin-top: -4px; padding: 0 0 0 34px; border: none; background: none; text-align: left; font: inherit; color: inherit; }
 .fund-detail .sub { display: block; white-space: normal; font-size: 12px; line-height: 1.4; color: var(--ink-soft); }
-.fund-detail .sub.tag-waste { color: var(--waste); }
+.fund-detail .sub.tag-waste { color: var(--over); }
 .fund-bar { display: block; width: 100%; height: 6px; margin-top: 5px; border-radius: 3px; overflow: hidden; background: var(--hairline); }
 .fund-bar i { display: block; height: 100%; background: var(--grow); }
 .icon-preview { display: flex; justify-content: center; padding: 10px 0 14px; color: var(--brand-ink); }
@@ -317,7 +321,7 @@ a { color: var(--brand-ink); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
 .cat-meter { position: absolute; left: 16px; right: 16px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--surface-2); overflow: hidden; }
 .cat-meter span { display: block; height: 100%; background: var(--brand); }
-.cat-meter span.over { background: var(--waste-fill); }
+.cat-meter span.over { background: var(--over-fill); }
 /* GROW and WASTE by year: a row per year, GROW over WASTE, each with its amount. */
 .yrows { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .yrow { display: flex; align-items: center; gap: 10px; }
@@ -352,7 +356,7 @@ a { color: var(--brand-ink); }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 11px; color: var(--ink-soft); }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .swatch.line-budget { width: 16px; height: 1.5px; border-radius: 0; vertical-align: 3px; background: repeating-linear-gradient(90deg, var(--ink-soft) 0 6px, transparent 6px 10px); }
-.over-key { color: var(--waste); font-weight: 700; }
+.over-key { color: var(--over); font-weight: 700; }
 .sub-head { margin: 18px 0 0; padding-top: 12px; border-top: 1px solid var(--hairline); font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
 
 /* Category colours: the five busiest everyday categories, then grey for the rest; funds in ochre. */
@@ -362,12 +366,12 @@ a { color: var(--brand-ink); }
 
 /* The month against its budget: the same box as on Home. */
 .report-nav { margin: 4px 0 8px; }
-.report-sum .t-sub.over { color: var(--waste); }
+.report-sum .t-sub.over { color: var(--over); }
 .report-sum .link-btn { margin-top: 10px; text-align: left; }
 .report-sum > .t-sub { margin-top: 6px; }
 .report-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .report-foot b { margin: 0; }
-.report-foot .over, .report-foot .over b { color: var(--waste); }
+.report-foot .over, .report-foot .over b { color: var(--over); }
 
 /* Each category: a grey box as long as its budget, filled as far as was spent, red past the budget. */
 .bud-row { flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 34px 11px 16px; }
@@ -382,11 +386,11 @@ a { color: var(--brand-ink); }
 .bud-cap { z-index: 1; background: none; box-shadow: inset 0 0 0 1.5px var(--ink-soft); }
 .bud-over { border-radius: 0 3px 3px 0 !important; }
 .bud-top .amount .of { font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
-.bud-over { background: var(--waste-fill); }
+.bud-over { background: var(--over-fill); }
 .bud-note { flex-shrink: 0; min-width: 84px; text-align: right; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bud-note .over { color: var(--waste); font-weight: 600; }
+.bud-note .over { color: var(--over); font-weight: 600; }
 .rec-budget { margin-top: 4px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.rec-budget .over { color: var(--waste); font-weight: 600; }
+.rec-budget .over { color: var(--over); font-weight: 600; }
 
 /* Everyday spending by month: six columns in view, older months a swipe to the left. */
 .trend-chips { padding: 0 0 10px; }
@@ -403,7 +407,7 @@ a { color: var(--brand-ink); }
 .tstack i { display: block; flex: 0 1 0; min-height: 1px; }
 .tstack i:last-child { border-radius: 4px 4px 0 0; }
 .tcap { position: absolute; left: 50%; transform: translateX(-50%); margin-bottom: 3px; padding: 0 3px; border-radius: 3px; background: var(--surface); text-align: center; font-size: 10.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 1; }
-.tcap.over { color: var(--waste); font-weight: 700; }
+.tcap.over { color: var(--over); font-weight: 700; }
 .tbud { position: absolute; left: -3px; right: -3px; height: 1.5px; margin-bottom: -0.75px; background: repeating-linear-gradient(90deg, var(--ink-soft) 0 6px, transparent 6px 10px); }
 .tcut { position: absolute; left: 2px; right: 2px; bottom: 62%; height: 7px; background: var(--surface); transform: skewY(-14deg); z-index: 1; }
 .swatch.cut { background: linear-gradient(-14deg, var(--ink-faint) 38%, var(--surface) 38% 62%, var(--ink-faint) 62%); box-shadow: inset 0 0 0 1px var(--surface-2); }
@@ -567,7 +571,7 @@ a { color: var(--brand-ink); }
 .home-tile .t-value .u { font-size: 14px; font-weight: 500; margin: 0 2px 0 0; }
 .home-tile .t-value.grow .u { margin: 0 0 0 1px; }
 .home-tile .t-value.grow { color: var(--grow); }
-.home-tile .t-value.negative { color: var(--waste); }
+.home-tile .t-value.negative { color: var(--over); }
 .home-tile .t-value.long { font-size: 21px; }
 .home-tile .t-sub { font-size: 11.5px; font-weight: 500; line-height: 1.4; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .home-tile .t-sub.link { color: var(--brand-ink); font-weight: 600; }
@@ -580,11 +584,11 @@ a { color: var(--brand-ink); }
 .money-k .t-value { margin: 0 0 10px; }
 .spend-bar { display: block; width: 100%; height: 8px; border-radius: 4px; overflow: hidden; background: var(--hairline); }
 .spend-bar i { display: block; height: 100%; background: var(--brand); }
-.spend-bar.over i { background: var(--waste); }
+.spend-bar.over i { background: var(--over-fill); }
 /* Per day sits on the bottom edge, level with the GROW card's legend. */
 .money-foot { width: 100%; margin-top: auto; padding-top: 10px; font-size: 11.5px; font-weight: 500; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .money-foot b { margin-left: 4px; color: var(--ink); font-weight: 600; font-size: 12.5px; }
-.money-foot.over b { color: var(--waste); }
+.money-foot.over b { color: var(--over); }
 .home-money > .t-sub.link { margin-top: auto; padding-top: 8px; white-space: normal; }
 .renewal { margin-top: 8px; }
 .renewal .sub.soon { color: var(--brand-ink); }
