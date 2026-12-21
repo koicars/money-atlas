@@ -30,8 +30,8 @@
   --waste: #a9533a;            /* WASTE text, warnings */
   --waste-fill: #b0503a;
   --delete-fill: #b0503a;      /* swipe-to-delete; the same in dark mode, where the lighter red is too pale behind white text */
-  --over: #d70015;             /* over budget: a true red, apart from WASTE's terracotta (4.9:1 on the grey boxes) */
-  --over-fill: #ff3b30;        /* over budget in bars */
+  --over: #d40000;             /* over budget: a primary red a step down, apart from WASTE's terracotta (5.0:1 on the grey boxes) */
+  --over-fill: #e60000;        /* over budget in bars */
 
   --cat-0: #aeaeb2; --cat-1: #257de0; --cat-2: #00b894; --cat-3: #f2a600; --cat-4: #ee7fac; --cat-5: #6a4ce2;
   --c-need: #c7c7cc; --c-grow: #2e8b62; --c-waste: #c9553b; --c-line: #b08d4f; --c-soft: #ddc79f; --c-fixed: #efe8da;
@@ -62,7 +62,7 @@
     --hairline: rgba(84, 84, 88, .6); --hairline-soft: rgba(84, 84, 88, .35);
     --brand-ink: #d9b97f; --brand-soft: rgba(201, 166, 107, .18); --on-brand: #000000;
     --grow: #8fc2ac; --grow-fill: #6e9a88; --waste: #e59a80; --waste-fill: #c97a5a;
-    --over: #ff6961; --over-fill: #ff453a;
+    --over: #ff3b3b; --over-fill: #f01414;
     --cat-0: #636366; --cat-1: #338ced; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --cat-5: #9887ef;
     --c-need: #5a5a5f; --c-grow: #4fb383; --c-waste: #e0704f; --c-line: #c9a66b; --c-soft: #6b5a3a; --c-fixed: #2a2620;
   --seg-track: #1c1c1e; --seg-thumb: #636366;
@@ -78,7 +78,7 @@
   --hairline: rgba(84, 84, 88, .6); --hairline-soft: rgba(84, 84, 88, .35);
   --brand-ink: #d9b97f; --brand-soft: rgba(201, 166, 107, .18); --on-brand: #000000;
   --grow: #8fc2ac; --grow-fill: #6e9a88; --waste: #e59a80; --waste-fill: #c97a5a;
-  --over: #ff6961; --over-fill: #ff453a;
+  --over: #ff3b3b; --over-fill: #f01414;
   --cat-0: #636366; --cat-1: #338ced; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --cat-5: #9887ef;
     --c-need: #5a5a5f; --c-grow: #4fb383; --c-waste: #e0704f; --c-line: #c9a66b; --c-soft: #6b5a3a; --c-fixed: #2a2620;
   --seg-track: #1c1c1e; --seg-thumb: #636366;
