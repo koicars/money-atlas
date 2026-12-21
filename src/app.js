@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.27.3';
+const VERSION = '0.27.4';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -1149,7 +1149,7 @@ function viewRecurring() {
         <span>${KIND_LABEL.fixed}<b>${yen(fixed)}</b></span><span>${KIND_LABEL.subscription}<b>${yen(subs)}</b></span><span>${KIND_LABEL.savings}<b>${yen(savings)}</b></span>
       </div>
       ${subsYear ? `<p class="note" style="padding:12px 0 0">${L('サブスク費を一年に換算すると', 'Subscriptions over a year:')} <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
-      ${paused ? `<p class="note" style="padding:6px 0 0">${L(`休止中のサブスクで <b class="tag-grow">年換算 ${yen(paused)}</b> 浮いています`, `Paused subscriptions save you <b class="tag-grow">${yen(paused)} a year</b>`)}</p>` : ''}
+      ${paused ? `<p class="note" style="padding:6px 0 0">${L(`休止中のサブスクで <b class="goal-ink">年換算 ${yen(paused)}</b> 浮いています`, `Paused subscriptions save you <b class="goal-ink">${yen(paused)} a year</b>`)}</p>` : ''}
     </section>
     ${(() => {
       const subsList = active.filter((r) => r.kind === 'subscription').map((r) => ({ r, year: monthly(r) * 12 })).sort((a, b) => b.year - a.year);
