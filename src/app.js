@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.27.2';
+const VERSION = '0.27.3';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -216,7 +216,7 @@ function viewToday() {
   const hgs = hg ? goalOf(hg) : null;
   const goal = hg ? `
     <div class="section-head home-head"><span>${L('目標', 'Goal')}</span></div>
-    <button class="home-tile wide slim-row" data-action="goal-open" data-cat="${esc(hg.id)}" aria-label="${esc(L(`目標 ${goalName(hg)}。${yen(hgs.saved)} / ${yen(hgs.target)}、${pct1(hgs.progress)}%${hgs.daysLeft !== null ? `、あと${hgs.daysLeft}日` : ''}。開く`, `Goal: ${goalName(hg)}, ${yen(hgs.saved)} of ${yen(hgs.target)}, ${pct1(hgs.progress)}%${hgs.daysLeft !== null ? `, ${hgs.daysLeft} days left` : ''}. Opens it`))}">
+    <button class="home-tile wide slim-row slim-goal" data-action="goal-open" data-cat="${esc(hg.id)}" aria-label="${esc(L(`目標 ${goalName(hg)}。${yen(hgs.saved)} / ${yen(hgs.target)}、${pct1(hgs.progress)}%${hgs.daysLeft !== null ? `、あと${hgs.daysLeft}日` : ''}。開く`, `Goal: ${goalName(hg)}, ${yen(hgs.saved)} of ${yen(hgs.target)}, ${pct1(hgs.progress)}%${hgs.daysLeft !== null ? `, ${hgs.daysLeft} days left` : ''}. Opens it`))}">
       ${slimTop(goalThumb(hg, 'sr-lead'), esc(goalName(hg)), `${yenShort(hgs.saved)} / ${yenShort(hgs.target)}${hgs.daysLeft !== null ? L(` · あと${hgs.daysLeft.toLocaleString('ja-JP')}日`, ` · ${hgs.daysLeft.toLocaleString('en-US')} ${hgs.daysLeft === 1 ? 'day' : 'days'} left`) : ''}`, `${pct1(hgs.progress)}%`)}
       <span class="sr-bar" aria-hidden="true"><span class="goal-bar"><i style="width:${(hgs.progress * 100).toFixed(1)}%"></i></span></span>
     </button>` : '';
@@ -239,7 +239,7 @@ function viewToday() {
       <span class="t-head"><span class="t-label">${L('今月の予算', 'This month’s budget')}<span class="amt">${yenShort(s.budget)}</span></span><span class="t-sub">${days}</span></span>
       ${nums(bigYen(s.left))}
       <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i>${!over && s.moved > 0 ? `<i class="moved" style="width:${Math.min(100 - used, (s.moved / s.budget) * 100).toFixed(1)}%"></i>` : ''}</span>
-      <span class="money-foot${over ? ' over' : ''}" aria-hidden="true"><span>${L('1日あたり', 'Per day')} <b>${yen(perDay)}</b></span>${s.moved > 0 ? `<span class="moved-note"><i class="dot seg-grow"></i>${L('我慢して貯めた', 'Skipped')} <b>${yen(s.moved)}</b></span>` : ''}</span>
+      <span class="money-foot${over ? ' over' : ''}" aria-hidden="true"><span>${L('1日あたり', 'Per day')} <b>${yen(perDay)}</b></span>${s.moved > 0 ? `<span class="moved-note"><i class="dot seg-goal"></i>${L('我慢して貯めた', 'Skipped')} <b>${yen(s.moved)}</b></span>` : ''}</span>
     </button>`
     : `
     <button class="home-tile wide home-money" data-action="open-budget">
@@ -543,7 +543,7 @@ function reportSummary(m) {
       </span>
       <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i>${!over && moved > 0 ? `<i class="moved" style="width:${Math.min(100 - used, (moved / budget) * 100).toFixed(1)}%"></i>` : ''}</span>
       <span class="money-foot report-foot">${foot}</span>
-      ${moved > 0 ? `<span class="money-foot report-foot"><span class="moved-note"><i class="dot seg-grow"></i>${L('我慢して目標へ', 'Skipped, toward a goal')} <b>${yen(moved)}</b></span></span>` : ''}
+      ${moved > 0 ? `<span class="money-foot report-foot"><span class="moved-note"><i class="dot seg-goal"></i>${L('我慢して目標へ', 'Skipped, toward a goal')} <b>${yen(moved)}</b></span></span>` : ''}
     </section>`;
 }
 
@@ -761,7 +761,7 @@ function viewGoal() {
       <div><b>${yen(g.perWeek)}</b><span>${L('1週あたり', 'a week')}</span></div>
       <div><b>${yen(g.perMonth)}</b><span>${L('1か月あたり', 'a month')}</span></div>
     </section>` : '';
-  // Last month: one bar, budgets not spent (ochre) then skips (green), against what a month needs.
+  // Last month: one bar, budgets not spent (ochre) then skips (navy, the goal colour), against what a month needs.
   const inflow = g.last.fromBudget + g.last.skipped;
   const need = days && g.toGo > 0 ? g.perMonth : 0;
   const scale = Math.max(inflow, need, 1) * 1.08;
@@ -792,7 +792,7 @@ function viewGoal() {
     </section>
     <section class="group" style="margin-top:8px">
       ${line('from-budget', L('予算の余り', 'Left over from budgets'), L('使わなかった予算', 'Budget you didn’t spend'), yen(g.last.fromBudget))}
-      ${line('seg-grow', L('我慢した', 'Skipped'), count(lastCount, '回', 'time'), yen(g.last.skipped))}
+      ${line('seg-goal', L('我慢した', 'Skipped'), count(lastCount, '回', 'time'), yen(g.last.skipped))}
       ${g.last.spent > 0 ? line('', L('使った', 'Spent from it'), '', `−${yen(g.last.spent)}`) : ''}
     </section>
     <div class="section-head" style="padding-left:4px"><span>${L('今月我慢したもの', 'Skipped this month')}</span><span>${thisMonth.length ? yen(g.skippedThisMonth) : ''}</span></div>
@@ -1122,7 +1122,7 @@ function viewRecurring() {
       const days = daysUntil(r.nextDate, t);
       const soon = r.active && r.remindDaysBefore != null && days <= r.remindDaysBefore;
       const when = !r.active ? L('休止中', 'Paused') : soon
-      ? `<span class="tag-waste">${days === 0 ? L('今日更新', 'Renews today') : L(`あと${days}日で更新`, `Renews in ${days} ${days === 1 ? 'day' : 'days'}`)}</span>`
+      ? `<span class="soon">${days === 0 ? L('今日更新', 'Renews today') : L(`あと${days}日で更新`, `Renews in ${days} ${days === 1 ? 'day' : 'days'}`)}</span>`
       : L(`次回 ${dateLabel(r.nextDate)}`, `Next ${dateLabel(r.nextDate)}`);
       // Same icon tile as the records: GROW and WASTE coloured, NEED plain.
       const tag = kind !== 'savings' && (r.tag === 'grow' || r.tag === 'waste') ? r.tag : '';
@@ -1316,7 +1316,12 @@ function amountMarkup() {
   return `<div class="calc-expr"></div><span class="yen">¥</span>${esc(pretty(e))}`;
 }
 
+// Red once the hint goes below zero: past today's share, or a fund spent past what it holds.
+let hintOver = false;
+function hintMarkup() { const t = sheetHint(); return `<div class="amount-hint${hintOver ? ' over' : ''}">${esc(t)}</div>`; }
+function paintHint() { const h = $('#sheet .amount-hint'); if (!h) return; h.textContent = sheetHint(); h.classList.toggle('over', hintOver); }
 function sheetHint() {
+  hintOver = false;
   const amount = toYen(sheet.amount);
   const cat = catById(sheet.categoryId);
   // A skip: say where the money comes from.
@@ -1328,10 +1333,12 @@ function sheetHint() {
   // A fund: what it will hold after this record (it may go below zero).
   if (cat?.kind === 'sinking') {
     const st = fundOf(cat, [...others, { date: sheet.date, categoryId: cat.id, amount }]);
+    hintOver = st.shown && st.balance < 0;
     return st.shown ? L(`記録後、積み立ての残り ${yen(st.balance)}`, `After this, ${yen(st.balance)} saved up`) : L('「今日の残り」には入りません', 'Not part of what’s left for today');
   }
   if (sheet.date !== today() || cat?.kind !== 'variable') return '';
   const s = todaySummary({ budget: state.budget, categories: state.categories, skips: state.skips, entries: [...others, { date: sheet.date, categoryId: cat.id, amount }], today: today() });
+  hintOver = s.budget > 0 && s.today < 0;
   return s.budget > 0 ? L(`記録後、今日の残り ${yen(s.today)}`, `After this, ${yen(s.today)} left for today`) : '';
 }
 
@@ -1347,14 +1354,14 @@ function sheetMarkup() {
     <div class="sheet-bar">
       <button class="close-btn left" data-action="close" aria-label="${L('閉じる', 'Close')}">${ICON.close}</button>
       ${showModeSeg() ? `<span class="sheet-title" id="sheet-title"><span class="sr-only">${sheet.mode === 'skip' ? L('我慢した', 'Skipped it') : L('記録する', 'New record')}</span>
-        <span class="seg mode-seg" role="group" aria-label="${L('記録の種類', 'What to record')}"><button data-action="sheet-mode" data-mode="spent" aria-pressed="${sheet.mode === 'spent'}">${L('使った', 'Spent')}</button><button class="tag-grow" data-action="sheet-mode" data-mode="skip" aria-pressed="${sheet.mode === 'skip'}">${L('我慢した', 'Skipped')}</button></span></span>`
+        <span class="seg mode-seg" role="group" aria-label="${L('記録の種類', 'What to record')}"><button data-action="sheet-mode" data-mode="spent" aria-pressed="${sheet.mode === 'spent'}">${L('使った', 'Spent')}</button><button data-action="sheet-mode" data-mode="skip" aria-pressed="${sheet.mode === 'skip'}">${L('我慢した', 'Skipped')}</button></span></span>`
       : `<span class="sheet-title" id="sheet-title">${sheet.entry ? L('記録を編集', 'Edit record') : sheet.skip ? L('我慢したもの', 'Skipped it') : L('記録する', 'New record')}</span>`}
       <span class="right bar-actions">${sheet.entry || sheet.skip ? `<button class="icon-btn danger" data-action="delete" aria-label="${L('この記録を削除', 'Delete this record')}">${ICON.trash}</button>` : ''}<button class="text-btn strong" data-action="save" ${toYen(sheet.amount) > 0 ? '' : 'disabled'}>${L('保存', 'Save')}</button></span>
     </div>
     <div class="sheet-body">
       ${hasQuickRow() && sheet.mode === 'spent' ? `<div class="quick" role="group" aria-label="${L('ワンタップで記録', 'Record with one tap')}">${quickMarkup()}</div>` : ''}
       <div class="amount-display" aria-live="polite">${amountMarkup()}</div>
-      <div class="amount-hint">${esc(sheetHint())}</div>
+      ${hintMarkup()}
       <div class="cat-grid" role="group" aria-label="${L('カテゴリ', 'Category')}">${cats.map((c) => `<button class="cat-btn" data-action="cat" data-cat="${esc(c.id)}" aria-pressed="${sheet.categoryId === c.id}">${iconSvg(c.icon, 16)}<span>${esc(cname(c))}</span></button>`).join('')}</div>
       ${sheet.mode === 'skip' ? goalPickMarkup() : `<div class="seg" role="group" aria-label="${L('タグ', 'Tag')}" style="margin-top:10px">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="tag" data-tag="${t}" aria-pressed="${sheet.tag === t}"><i class="tdot" aria-hidden="true"></i>${TAG_LABEL[t]}</button>`).join('')}</div>
       ${showTagHint() ? `<p class="tag-hint tag-${sheet.tag}">${TAG_HINT[sheet.tag]}</p>` : ''}`}
@@ -1480,7 +1487,7 @@ function refreshSheet() {
 function pressKey(k) {
   sheet.amount = press(sheet.amount, k);
   $('#sheet .amount-display').innerHTML = amountMarkup();
-  $('#sheet .amount-hint').textContent = sheetHint();
+  paintHint();
   const gh = $('#sheet .goal-hint');
   if (gh) gh.textContent = goalHint();
   $('#sheet [data-action="save"]').disabled = !(toYen(sheet.amount) > 0);
@@ -2436,7 +2443,7 @@ document.addEventListener('input', (ev) => {
     sheet[f] = ev.target.value;
     if (f === 'date') {
       if (!sheet.date) { sheet.date = today(); ev.target.value = sheet.date; } // iOS "clear" leaves it empty
-      $('#sheet .amount-hint').textContent = sheetHint();
+      paintHint();
       $('#sheet .date-chip').firstChild.textContent = dateChipLabel(sheet.date);
     }
   }
