@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.27.4';
+const VERSION = '0.27.5';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -768,6 +768,8 @@ function viewGoal() {
   const w = (v) => `${((v / scale) * 100).toFixed(1)}%`;
   const verdict = !need ? '' : inflow >= need ? `<span class="ok">${L('ペースに足りています', 'On pace')}</span>`
     : L(`必要 ${yen(need)} · あと ${yen(need - inflow)}`, `${yen(need)} needed · ${yen(need - inflow)} short`);
+  // A goal started this month has no last month yet: say when that part begins, rather than call it short.
+  const fresh = (!c.fundFrom || c.fundFrom > g.last.month) && inflow === 0 && !g.last.spent;
   const line = (dot, title, sub, amount) => `<div class="row plain goal-line"><span class="main stack"><span class="title">${dot ? `<i class="dot ${dot}"></i>` : ''}${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span><span class="amount">${amount}</span></div>`;
   return `
     <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="goal-close">${ICON.left}${back}</button></div>
@@ -785,6 +787,7 @@ function viewGoal() {
       <div class="gh-foot"><span><b>${pct1(g.progress)}%</b> ${L('達成', 'there')}</span>${days !== null ? `<span>${L(`期限 ${byText} · あと <b>${days.toLocaleString('ja-JP')}日</b>`, `By ${byText} · <b>${days.toLocaleString('en-US')} ${days === 1 ? 'day' : 'days'}</b> left`)}</span>` : `<button class="link-btn" data-action="goal-edit">${L('期限を決める', 'Set a date')}</button>`}</div>
     </section>
     ${pace}
+    ${fresh ? `<p class="note goal-fresh" style="padding-left:4px">${L(`先月の振り返りは、${monthLabel(addMonths(m, 1))}からここに出ます。`, `A look back at last month shows here from ${monthLabel(addMonths(m, 1))}.`)}</p>` : `
     <div class="section-head" style="padding-left:4px"><span>${L(`先月 · ${monthLabel(g.last.month)}`, `Last month · ${monthLabel(g.last.month)}`)}</span></div>
     <section class="group pad goal-last">
       <div class="gl-bar" aria-hidden="true">${g.last.fromBudget > 0 ? `<i class="from-budget" style="width:${w(g.last.fromBudget)}"></i>` : ''}${g.last.skipped > 0 ? `<i class="from-skips" style="width:${w(g.last.skipped)}"></i>` : ''}${need ? `<span class="gl-need" style="left:${w(need)}"></span>` : ''}</div>
@@ -794,7 +797,7 @@ function viewGoal() {
       ${line('from-budget', L('予算の余り', 'Left over from budgets'), L('使わなかった予算', 'Budget you didn’t spend'), yen(g.last.fromBudget))}
       ${line('seg-goal', L('我慢した', 'Skipped'), count(lastCount, '回', 'time'), yen(g.last.skipped))}
       ${g.last.spent > 0 ? line('', L('使った', 'Spent from it'), '', `−${yen(g.last.spent)}`) : ''}
-    </section>
+    </section>`}
     <div class="section-head" style="padding-left:4px"><span>${L('今月我慢したもの', 'Skipped this month')}</span><span>${thisMonth.length ? yen(g.skippedThisMonth) : ''}</span></div>
     ${thisMonth.length ? `<section class="group">${thisMonth.map((x) => `<button class="row plain" data-action="skip-open" data-id="${esc(x.id)}"><span class="main stack"><span class="title">${esc(x.memo || catName(x.categoryId))}</span><span class="sub">${esc(catName(x.categoryId))} · ${dateLabel(x.date)}</span></span><span class="amount">${yen(x.amount)}</span></button>`).join('')}</section>`
       : `<section class="group"><div class="empty">${L('まだありません。記録の画面で「我慢した」を選ぶと、ここに貯まります。', 'Nothing yet. On the record screen, choose “Skipped” to put money here.')}</div></section>`}
