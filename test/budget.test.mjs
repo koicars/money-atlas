@@ -210,6 +210,22 @@ test('a skip comes off the month as if spent, without counting as spending', () 
   assert.equal(s2.moved, 0);
 });
 
+test('with skips kept off the budget, the month is untouched and the leftover pays for them', () => {
+  const budget = { by: 'total', simple: 60000, standard: {}, skipsKeepBudget: true };
+  const entries = [e('2026-12-01', 'food', 10000), e('2026-12-10', 'food', 1000)];
+  const skips = [sk('2026-12-05', 'food', 600), sk('2026-12-10', 'food', 400)];
+  const s = todaySummary({ budget, categories: withCar, entries, skips, today: '2026-12-10' });
+  assert.deepEqual([s.moved, s.left, s.perDay, s.today], [0, 49000, 2272, 1272]);
+  // At month end the skips still come out of the leftover, so the goal never gets the same yen twice:
+  // Nov leaves 60,000 − 40,000 = 20,000, less 5,000 skipped = 15,000 to the goal (plus the 5,000 skip itself).
+  const routed = { ...budget, carry: { on: true, from: '2026-11', to: { id: 'car', from: '2026-11' } } };
+  const dec = leftoverChain({ budget: routed, categories: withCar, entries: [e('2026-11-05', 'food', 40000)], skips: [sk('2026-11-20', 'food', 5000)], month: '2026-12' });
+  assert.equal(dec.routed, 15000);
+  // A skip bigger than the leftover only empties it: nothing negative carries on.
+  const big = leftoverChain({ budget: { ...budget, carry: { on: true, from: '2026-11' } }, categories: withCar, entries: [e('2026-11-05', 'food', 50000)], skips: [sk('2026-11-20', 'hobby', 30000)], month: '2026-12' });
+  assert.equal(big.carry, 0);
+});
+
 test('leftovers: carried on normally, or sent to a goal from a chosen month', () => {
   const base = { by: 'total', simple: 60000, standard: {} };
   const entries = [e('2026-10-05', 'food', 50000), e('2026-11-05', 'food', 40000), e('2026-12-05', 'food', 70000)];

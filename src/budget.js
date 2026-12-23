@@ -117,6 +117,8 @@ function everydaySkipsByMonth(skips, categories) {
  * Counting starts with the month `from` (the month before the switch was turned on): each month's
  * everyday budget plus what it received, minus what it spent and what was put toward a goal
  * (skips), is its leftover. Only leftovers count: a month that goes over passes on nothing.
+ * (Skips come out here at the end of the month even while `budget.skipsKeepBudget` keeps them off
+ * the month's own numbers, so the same yen never reaches a goal twice.)
  * Normally the leftover goes on to the next month. From the month `to.from` on, it goes to the goal
  * `to.id` instead, and the next month starts from its own budget.
  * @returns {{ carry:number, routed:number, routedId:string|null, byMonth:Object<string, number> }}
@@ -160,7 +162,9 @@ export function everydayBudget(args) {
 
 /**
  * The numbers behind the Today screen. A skip (money not spent and put toward a goal) comes off
- * the month's budget as if it had been spent: it is in `moved`, not in `spent`.
+ * the month's budget as if it had been spent: it is in `moved`, not in `spent`. With
+ * `budget.skipsKeepBudget` on, skips leave the month's numbers alone (`moved` is 0) and only come
+ * out of the leftover at the end of the month (see leftoverChain).
  * @returns {{ budget:number, perDay:number, spent:number, moved:number, left:number, daysLeft:number, today:number, spentToday:number, ratio:number }}
  */
 export function todaySummary({ budget, categories, entries, skips = [], today }) {
@@ -179,7 +183,7 @@ export function todaySummary({ budget, categories, entries, skips = [], today })
   const notEveryday = new Set(categories.filter((c) => c.kind === 'sinking' || c.kind === 'fixed').map((c) => c.id));
   let moved = 0;
   let movedToday = 0;
-  for (const s of skips) {
+  for (const s of budget.skipsKeepBudget ? [] : skips) {
     if (notEveryday.has(s.categoryId) || !s.date.startsWith(month)) continue;
     moved += s.amount;
     if (s.date === today) movedToday += s.amount;

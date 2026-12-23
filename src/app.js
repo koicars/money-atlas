@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.27.5';
+const VERSION = '0.28.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -423,8 +423,8 @@ async function stopRouting() {
   }
   delete c.to;
 }
-/** Skips that come off the everyday budget in month `m` (not those of things in a fund). */
-const everydaySkips = (m) => state.skips.reduce((a, x) => a + (x.date.startsWith(m) && !['sinking', 'fixed'].includes(catById(x.categoryId)?.kind) ? x.amount : 0), 0);
+/** Skips that come off the everyday budget in month `m` (not those of things in a fund; none while the setting keeps skips off the budget). */
+const everydaySkips = (m) => state.budget.skipsKeepBudget ? 0 : state.skips.reduce((a, x) => a + (x.date.startsWith(m) && !['sinking', 'fixed'].includes(catById(x.categoryId)?.kind) ? x.amount : 0), 0);
 /** "いま ¥34,000 · コートまで あと7か月" */
 function fundLine(st) {
   const now = L(`いま ${yen(st.balance)}`, `${yen(st.balance)} saved`);
@@ -837,6 +837,24 @@ function carryRow() {
     <p class="note">${note}</p>`;
 }
 
+/** Whether a skip comes off this month's budget at once, or only out of the leftover at month end. */
+function skipBudgetRow() {
+  const on = !state.budget.skipsKeepBudget;
+  const carry = !!state.budget.carry?.on;
+  const note = on
+    ? L('我慢した額は、使ったのと同じだけ今月の残りと1日あたりから引きます。浮いたお金をそのまま目標に回せます。', 'A skip lowers Left and Per day as if you’d spent it, so the money you didn’t spend goes straight to the goal.')
+    : carry
+      ? L('我慢しても、今月の残りと1日あたりは減りません。月末に、繰り越す前の余りから先に取り分けます（余りがマイナスになることはありません）。', 'A skip doesn’t lower Left or Per day. At month end it comes out of what’s left before that carries over (never below zero).')
+      : L('我慢しても、今月の残りと1日あたりは減りません。目標の額にだけ足します。', 'A skip doesn’t lower Left or Per day. It only adds to the goal.');
+  return `<section class="group" style="margin-top:12px">
+      <button class="row plain" role="switch" aria-checked="${on}" data-action="skips-budget">
+        <span class="main"><span class="title">${L('我慢した額を今月の予算から引く', 'Take skips off this month’s budget')}</span></span>
+        <span class="switch" aria-hidden="true"></span>
+      </button>
+    </section>
+    <p class="note">${note}</p>`;
+}
+
 function viewBudgetStandard() {
   const by = budgetBy();
   const live = state.categories.filter((c) => !c.archived);
@@ -1008,6 +1026,7 @@ function viewSettings() {
     <p class="note">${goals.length
       ? L('目標には、記録の画面で「我慢した」金額と、積み立ての余りが貯まります。予算の余りも、「いつもの予算」で目標に回せます。', 'A goal fills with what you mark as “Skipped” on the record screen and what its fund doesn’t spend. Under Monthly budget, leftovers can go to it too.')
       : L('欲しいものや行きたい場所の金額を決めておくと、買うのを我慢した金額をそこに貯められます。', 'Set an amount for something you want, and put what you skip buying toward it.')}</p>
+    ${goals.length ? skipBudgetRow() : ''}
 
     <section class="group" style="margin-top:12px">
       <button class="row plain" data-action="settings-view" data-view="categories">
@@ -1082,9 +1101,9 @@ function viewHelp() {
       <p>What you don’t spend of its monthly amount builds up. Set a goal (say, a coat for ¥120,000) to see how many months are left.</p>
       <p>Money saved up isn’t part of “Left for today”, so everyday spending won’t eat into it. Buy before it’s full and it goes below zero, then fills up again over the next months. It counts from the month you turn it on.</p>`))}
     ${part(L('目標と「我慢した」', 'Goals and skips'), L(`<p>車や旅行など、欲しいものの金額を目標にできます（設定 →「＋ 目標を追加」）。期限を入れると、1日・1週間・1か月あたりにいくら必要かが出ます。写真も付けられます。</p>
-      <p>買うのをやめたときは、記録の画面の上で「我慢した」を選んで金額を入れます。使ったつもりで今月の予算から引かれ、そのぶん目標に貯まります。ムダを1つ減らすたびに、目標が近づきます。</p>
+      <p>買うのをやめたときは、記録の画面の上で「我慢した」を選んで金額を入れます。使ったつもりで今月の予算から引かれ、そのぶん目標に貯まります（予算から引かないようにもできます：設定 → 目標）。ムダを1つ減らすたびに、目標が近づきます。</p>
       <p>目標には、積み立ての余りと、「いつもの予算」で行き先を目標にした月の余りも入ります。ホームに出すかどうかと、どの目標を出すかは設定で選べます。</p>`, `<p>Make something you want (a car, a trip) a goal: Settings → “＋ Add a goal”. Give it a date to see how much it needs a day, a week and a month. You can add a photo too.</p>
-      <p>When you decide not to buy something, choose “Skipped” at the top of the record screen and enter the amount. It comes off this month’s budget as if you’d spent it, and goes into the goal. Every bit of waste you cut brings the goal closer.</p>
+      <p>When you decide not to buy something, choose “Skipped” at the top of the record screen and enter the amount. It comes off this month’s budget as if you’d spent it, and goes into the goal (you can keep skips off the budget under Settings → Goals). Every bit of waste you cut brings the goal closer.</p>
       <p>A goal also fills with what its fund doesn’t spend, and with the month’s leftovers when Monthly budget sends them there. Settings decides whether Home shows a goal, and which one.</p>`))}
     ${part(L('定期の支払い', 'Recurring payments'), L(`<p>家賃、光熱費、サブスクなどを「定期」に登録すると、支払日に自動で記録されます。</p>
       <p>サブスクは更新の数日前にホームでお知らせします。続けるか見直すきっかけにしてください。</p>
@@ -1330,6 +1349,7 @@ function sheetHint() {
   // A skip: say where the money comes from.
   if (sheet.mode === 'skip') {
     return cat?.kind === 'sinking' ? L(`${cname(cat)}の積み立てから移します`, `Moves it out of your ${cname(cat)} fund`)
+      : state.budget.skipsKeepBudget ? L('今月の予算は減りません', 'Leaves this month’s budget as it is')
       : L('今月の予算から、使ったつもりで引きます', 'Comes off this month’s budget, as if you’d spent it');
   }
   const others = sheet.entry ? state.entries.filter((e) => e.id !== sheet.entry.id) : state.entries;
@@ -2180,6 +2200,10 @@ document.addEventListener('click', async (ev) => {
     await stopRouting();
     // This month's leftover is the first to go to the goal.
     if (next) state.budget.carry.to = { id: next, from: monthOf(new Date()) };
+    await saveBudget(); render();
+  }
+  else if (a === 'skips-budget') {
+    if (state.budget.skipsKeepBudget) delete state.budget.skipsKeepBudget; else state.budget.skipsKeepBudget = true;
     await saveBudget(); render();
   }
   else if (a === 'home-goal') { state.settings.homeGoalOff = !state.settings.homeGoalOff; await saveSettings(); render(); }
