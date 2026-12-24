@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.28.0';
+const VERSION = '0.28.1';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -93,6 +93,7 @@ const ICON = {
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   backspace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
   pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.2 6.8a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 3.5 20.5l4-1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/></svg>',
@@ -1309,6 +1310,46 @@ function closeSheet() {
   setTimeout(() => { if (!sheet && !rsheet && !csheet && !ysheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
 }
 
+/**
+ * After a save the sheet stays up for a moment with what was saved and where it leaves today,
+ * then slides away, so a record never seems to vanish. A tap anywhere closes it at once.
+ */
+const SAVED_MS = 1200;
+function showSaved({ title, detail, result = '', over = false, goal = false }) {
+  const el = $('#sheet');
+  sheet = null; rsheet = null; csheet = null; ysheet = null; openedAs = null;
+  el.insertAdjacentHTML('beforeend', `<div class="saved-cover${goal ? ' goal' : ''}" role="status">
+      <span class="saved-check">${ICON.check}</span>
+      <b class="saved-title">${esc(title)}</b>
+      <span class="saved-detail">${esc(detail)}</span>
+      ${result ? `<span class="saved-result${over ? ' over' : ''}">${esc(result)}</span>` : ''}
+    </div>`);
+  return new Promise((done) => {
+    let timer;
+    const finish = () => {
+      clearTimeout(timer); el.removeEventListener('click', finish);
+      // Only if nothing else has opened in the meantime (a tap outside already closed it).
+      if (el.querySelector('.saved-cover') && !sheet && !rsheet && !csheet && !ysheet) closeSheet();
+      done();
+    };
+    el.addEventListener('click', finish);
+    timer = setTimeout(finish, SAVED_MS);
+  });
+}
+/** What a new record leaves: today's share, or what its fund holds. */
+function savedFor(e) {
+  const cat = catById(e.categoryId);
+  const out = { title: L('記録しました', 'Recorded'), detail: `${e.memo || cname(cat)} · ${yen(e.amount)}` };
+  if (cat?.kind === 'sinking') {
+    const st = fundOf(cat, state.entries);
+    if (st.shown) Object.assign(out, { result: L(`積み立ての残り ${yen(st.balance)}`, `${yen(st.balance)} saved up`), over: st.balance < 0 });
+  } else if (cat?.kind === 'variable' && e.date === today()) {
+    const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, skips: state.skips, today: today() });
+    if (s.budget > 0) Object.assign(out, { result: L(`今日の残り ${yen(s.today)}`, `${yen(s.today)} left for today`), over: s.today < 0 });
+  }
+  return out;
+}
+
 // Suggestions taken out by the user (the one-tap row and the メモ chips). Records are untouched.
 const quickKey = (x) => `${x.categoryId}|${x.amount}|${(x.memo ?? '').trim()}`;
 const memoKey = (categoryId, memo) => `${categoryId}|${memo}`;
@@ -1525,17 +1566,20 @@ async function saveSheet() {
     const isNew = !sheet.skip;
     const x = await writeSkip();
     if (!x) return;
-    closeSheet(); render();
+    if (!isNew) { closeSheet(); render(); return; }
+    render();
     const c = catById(x.goalId), g = goalOf(c);
-    if (isNew) toast(g.target ? L(`${goalName(c)}に ${yen(x.amount)} · ${pct1(g.progress)}%`, `${yen(x.amount)} to ${goalName(c)} · ${pct1(g.progress)}%`)
-      : L(`${goalName(c)}に ${yen(x.amount)}`, `${yen(x.amount)} to ${goalName(c)}`));
+    await showSaved({ goal: true, title: L('我慢しました', 'Skipped'), detail: `${x.memo || cname(catById(x.categoryId))} · ${yen(x.amount)}`,
+      result: g.target ? L(`${goalName(c)}へ · ${pct1(g.progress)}%`, `To ${goalName(c)} · ${pct1(g.progress)}% of the way`) : L(`${goalName(c)}へ`, `To ${goalName(c)}`) });
     return;
   }
   const before = sheet.entry;
   const e = await writeSheetEntry();
   if (!e) return;
-  closeSheet(); render();
-  if (before) await followRecurring(before, e);
+  // Edits close at once (a recurring payment may ask a follow-up); new records show what they leave.
+  if (before) { closeSheet(); render(); await followRecurring(before, e); return; }
+  render();
+  await showSaved(savedFor(e));
 }
 
 /** Store the skip in the sheet. Returns it, or null when the amount or the goal is missing. */
@@ -1658,7 +1702,8 @@ async function quickAdd(i) {
   state.entries = [...state.entries.filter((x) => x.id !== e.id), e];
   sortEntries();
   await db.put('entries', e);
-  closeSheet(); render();
+  render();
+  await showSaved(savedFor(e));
   toast(L(`記録しました：${f.memo || catName(f.categoryId)} ${yen(f.amount)}`, `Recorded: ${f.memo || catName(f.categoryId)} ${yen(f.amount)}`), { label: L('元に戻す', 'Undo'), run: async () => {
     state.entries = state.entries.filter((x) => x.id !== e.id); await db.remove('entries', e.id); render();
   } });
