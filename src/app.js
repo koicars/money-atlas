@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.28.1';
+const VERSION = '0.28.2';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -93,7 +93,6 @@ const ICON = {
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   backspace: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5H20a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H8.5L2.5 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>',
-  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
   pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.2 6.8a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 3.5 20.5l4-1z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/></svg>',
@@ -1310,46 +1309,6 @@ function closeSheet() {
   setTimeout(() => { if (!sheet && !rsheet && !csheet && !ysheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
 }
 
-/**
- * After a save the sheet stays up for a moment with what was saved and where it leaves today,
- * then slides away, so a record never seems to vanish. A tap anywhere closes it at once.
- */
-const SAVED_MS = 1200;
-function showSaved({ title, detail, result = '', over = false, goal = false }) {
-  const el = $('#sheet');
-  sheet = null; rsheet = null; csheet = null; ysheet = null; openedAs = null;
-  el.insertAdjacentHTML('beforeend', `<div class="saved-cover${goal ? ' goal' : ''}" role="status">
-      <span class="saved-check">${ICON.check}</span>
-      <b class="saved-title">${esc(title)}</b>
-      <span class="saved-detail">${esc(detail)}</span>
-      ${result ? `<span class="saved-result${over ? ' over' : ''}">${esc(result)}</span>` : ''}
-    </div>`);
-  return new Promise((done) => {
-    let timer;
-    const finish = () => {
-      clearTimeout(timer); el.removeEventListener('click', finish);
-      // Only if nothing else has opened in the meantime (a tap outside already closed it).
-      if (el.querySelector('.saved-cover') && !sheet && !rsheet && !csheet && !ysheet) closeSheet();
-      done();
-    };
-    el.addEventListener('click', finish);
-    timer = setTimeout(finish, SAVED_MS);
-  });
-}
-/** What a new record leaves: today's share, or what its fund holds. */
-function savedFor(e) {
-  const cat = catById(e.categoryId);
-  const out = { title: L('記録しました', 'Recorded'), detail: `${e.memo || cname(cat)} · ${yen(e.amount)}` };
-  if (cat?.kind === 'sinking') {
-    const st = fundOf(cat, state.entries);
-    if (st.shown) Object.assign(out, { result: L(`積み立ての残り ${yen(st.balance)}`, `${yen(st.balance)} saved up`), over: st.balance < 0 });
-  } else if (cat?.kind === 'variable' && e.date === today()) {
-    const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, skips: state.skips, today: today() });
-    if (s.budget > 0) Object.assign(out, { result: L(`今日の残り ${yen(s.today)}`, `${yen(s.today)} left for today`), over: s.today < 0 });
-  }
-  return out;
-}
-
 // Suggestions taken out by the user (the one-tap row and the メモ chips). Records are untouched.
 const quickKey = (x) => `${x.categoryId}|${x.amount}|${(x.memo ?? '').trim()}`;
 const memoKey = (categoryId, memo) => `${categoryId}|${memo}`;
@@ -1566,20 +1525,17 @@ async function saveSheet() {
     const isNew = !sheet.skip;
     const x = await writeSkip();
     if (!x) return;
-    if (!isNew) { closeSheet(); render(); return; }
-    render();
+    closeSheet(); render();
     const c = catById(x.goalId), g = goalOf(c);
-    await showSaved({ goal: true, title: L('我慢しました', 'Skipped'), detail: `${x.memo || cname(catById(x.categoryId))} · ${yen(x.amount)}`,
-      result: g.target ? L(`${goalName(c)}へ · ${pct1(g.progress)}%`, `To ${goalName(c)} · ${pct1(g.progress)}% of the way`) : L(`${goalName(c)}へ`, `To ${goalName(c)}`) });
+    if (isNew) toast(g.target ? L(`${goalName(c)}に ${yen(x.amount)} · ${pct1(g.progress)}%`, `${yen(x.amount)} to ${goalName(c)} · ${pct1(g.progress)}%`)
+      : L(`${goalName(c)}に ${yen(x.amount)}`, `${yen(x.amount)} to ${goalName(c)}`));
     return;
   }
   const before = sheet.entry;
   const e = await writeSheetEntry();
   if (!e) return;
-  // Edits close at once (a recurring payment may ask a follow-up); new records show what they leave.
-  if (before) { closeSheet(); render(); await followRecurring(before, e); return; }
-  render();
-  await showSaved(savedFor(e));
+  closeSheet(); render();
+  if (before) await followRecurring(before, e);
 }
 
 /** Store the skip in the sheet. Returns it, or null when the amount or the goal is missing. */
@@ -1702,8 +1658,7 @@ async function quickAdd(i) {
   state.entries = [...state.entries.filter((x) => x.id !== e.id), e];
   sortEntries();
   await db.put('entries', e);
-  render();
-  await showSaved(savedFor(e));
+  closeSheet(); render();
   toast(L(`記録しました：${f.memo || catName(f.categoryId)} ${yen(f.amount)}`, `Recorded: ${f.memo || catName(f.categoryId)} ${yen(f.amount)}`), { label: L('元に戻す', 'Undo'), run: async () => {
     state.entries = state.entries.filter((x) => x.id !== e.id); await db.remove('entries', e.id); render();
   } });
@@ -2343,43 +2298,69 @@ document.addEventListener('click', async (ev) => {
 $('#backdrop').addEventListener('click', dismissSheet);
 
 // Swipe a sheet down to close it, as on iOS: from anywhere above the scrolling part, or from the
-// scrolling part when it is already at the top. A tap or a sideways swipe works as before.
+// scrolling part when it is already at the top. A short flick left or right closes it too, from
+// anywhere in the sheet (except a row that scrolls sideways, or a text field). A tap works as before.
 (() => {
   const el = $('#sheet'), shade = $('#backdrop');
-  let x0 = 0, y0 = 0, dy = 0, armed = false, dragging = false, trail = [];
+  let x0 = 0, y0 = 0, dy = 0, dx = 0, armed = false, sideOk = false, mode = null, trail = [];
+  /** A row of chips that really scrolls sideways keeps the swipe for itself. */
+  const scrollsSideways = (t) => { for (let n = t; n && n !== el; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; };
   el.addEventListener('touchstart', (ev) => {
     const body = ev.target.closest('.sheet-body');
-    armed = ev.touches.length === 1 && (!body || body.scrollTop <= 0);
-    dragging = false; dy = 0;
+    const one = ev.touches.length === 1;
+    armed = one && (!body || body.scrollTop <= 0);
+    sideOk = one && !ev.target.closest('input, textarea, select') && !scrollsSideways(ev.target);
+    mode = null; dy = 0; dx = 0;
     x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; trail = [];
   }, { passive: true });
   el.addEventListener('touchmove', (ev) => {
-    if (!armed) return;
+    if (!armed && !sideOk) return;
     const x = ev.touches[0].clientX - x0, y = ev.touches[0].clientY - y0;
-    if (!dragging) {
-      if (y < -6 || Math.abs(x) > 10) { armed = false; return; } // scrolling up, or sideways
-      if (y < 10 || Math.abs(x) > y) return;
-      dragging = true;
+    if (!mode) {
+      if (sideOk && Math.abs(x) > 10 && Math.abs(x) > Math.abs(y) * 1.2) mode = 'side';
+      else if (armed && y >= 10 && Math.abs(x) <= y) mode = 'down';
+      else if (y < -6 || Math.abs(y) > 10 || Math.abs(x) > 10) { armed = sideOk = false; return; } // scrolling
+      else return;
       el.style.transition = shade.style.transition = 'none';
     }
     ev.preventDefault();
-    dy = Math.max(0, y);
-    trail.push([ev.timeStamp, dy]); while (trail.length > 2 && ev.timeStamp - trail[0][0] > 100) trail.shift();
-    el.style.transform = `translateY(${dy}px)`;
-    shade.style.opacity = String(1 - Math.min(1, dy / el.offsetHeight));
+    if (mode === 'down') {
+      dy = Math.max(0, y);
+      trail.push([ev.timeStamp, dy]);
+      el.style.transform = `translateY(${dy}px)`;
+      shade.style.opacity = String(1 - Math.min(1, dy / el.offsetHeight));
+    } else {
+      dx = x;
+      trail.push([ev.timeStamp, Math.abs(dx)]);
+      el.style.transform = `translateX(${dx}px)`;
+      shade.style.opacity = String(1 - Math.min(1, Math.abs(dx) / el.offsetWidth));
+    }
+    while (trail.length > 2 && ev.timeStamp - trail[0][0] > 100) trail.shift();
   }, { passive: false });
   const end = (ev) => {
-    armed = false;
-    if (!dragging) return;
-    dragging = false;
+    armed = sideOk = false;
+    if (!mode) return;
+    const was = mode; mode = null;
     // A quick flick closes too: speed over the last tenth of a second, in px per ms.
-    const [t1, y1] = trail[0] ?? [0, dy], [t2, y2] = trail[trail.length - 1] ?? [1, dy];
-    const fast = (y2 - y1) / Math.max(1, t2 - t1) > 0.4;
+    const [t1, d1] = trail[0] ?? [0, 0], [t2, d2] = trail[trail.length - 1] ?? [1, 0];
+    const speed = (d2 - d1) / Math.max(1, t2 - t1);
+    if (was === 'side') {
+      // Sideways, a short flick is enough: there is nothing to scroll that way.
+      const go = Math.abs(dx) > Math.min(80, el.offsetWidth * 0.2) || (speed > 0.2 && Math.abs(dx) > 24);
+      if (!go) { el.style.transition = shade.style.transition = el.style.transform = shade.style.opacity = ''; return; }
+      // Carry on out the side it was flicked to, then close as usual (nothing typed is lost: Undo).
+      const out = `translateX(${dx < 0 ? -110 : 110}%)`;
+      if (calm()) { el.hidden = true; el.style.transition = shade.style.transition = el.style.transform = shade.style.opacity = ''; dismissSheet(); return; }
+      el.style.transition = 'transform .2s ease-out'; shade.style.transition = 'opacity .2s';
+      el.style.transform = out; shade.style.opacity = '0';
+      setTimeout(() => { el.hidden = true; el.style.transition = shade.style.transition = el.style.transform = shade.style.opacity = ''; dismissSheet(); }, 200);
+      return;
+    }
     el.style.transition = shade.style.transition = el.style.transform = shade.style.opacity = '';
-    if (dy > Math.min(140, el.offsetHeight * 0.25) || (fast && dy > 40)) dismissSheet();
+    if (dy > Math.min(140, el.offsetHeight * 0.25) || (speed > 0.4 && dy > 40)) dismissSheet();
   };
   el.addEventListener('touchend', end);
-  el.addEventListener('touchcancel', (ev) => { dy = 0; end(ev); });
+  el.addEventListener('touchcancel', (ev) => { dy = 0; dx = 0; end(ev); });
 })();
 
 // Swipe a record to the left, as in Mail: a short swipe shows 削除, a long one deletes at once.

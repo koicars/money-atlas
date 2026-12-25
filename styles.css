@@ -348,26 +348,7 @@ a { color: var(--brand-ink); }
   max-width: calc(100% - 32px);
 }
 
-/* After a save: what was saved, for a moment, before the sheet slides away. */
-.saved-cover {
-  position: absolute; inset: 0; z-index: 5; border-radius: inherit; background: var(--bg);
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px;
-  padding: min(22vh, 180px) 24px 24px; text-align: center; animation: saved-in .18s ease-out;
-}
-.saved-check {
-  width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 10px;
-  background: var(--brand); color: var(--on-brand); animation: saved-pop .32s cubic-bezier(.2, 1.4, .4, 1);
-}
-.saved-check svg { width: 34px; height: 34px; }
-.saved-cover.goal .saved-check { background: var(--goal-fill); color: #fff; }
-.saved-title { font-size: 22px; font-weight: 600; color: var(--ink); }
-.saved-detail { font-size: 17px; color: var(--ink); }
-.saved-result { font-size: 15px; color: var(--ink-soft); }
-.saved-result.over { color: var(--over); }
-.saved-cover.goal .saved-result { color: var(--goal); }
-@keyframes saved-in { from { opacity: 0; } }
-@keyframes saved-pop { from { transform: scale(.6); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .sheet, .backdrop { transition: none; } .saved-cover, .saved-check { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet, .backdrop { transition: none; } }
 
 /* ---------- insights charts ---------- */
 .seg-need { background: var(--c-need); }
