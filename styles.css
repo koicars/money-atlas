@@ -361,7 +361,6 @@ a { color: var(--brand-ink); }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 11px; color: var(--ink-soft); }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .swatch.line-budget { width: 16px; height: 1.5px; border-radius: 0; vertical-align: 3px; background: repeating-linear-gradient(90deg, var(--ink-soft) 0 6px, transparent 6px 10px); }
-.over-key { color: var(--over); font-weight: 700; }
 .sub-head { margin: 18px 0 0; padding-top: 12px; border-top: 1px solid var(--hairline); font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
 
 /* Category colours: the five busiest everyday categories, then grey for the rest; funds in ochre. */
@@ -411,6 +410,9 @@ a { color: var(--brand-ink); }
 .tstack { position: absolute; left: 6px; right: 6px; bottom: 0; display: flex; flex-direction: column-reverse; gap: 2px; }
 .tstack i { display: block; flex: 0 1 0; min-height: 1px; }
 .tstack i:last-child { border-radius: 4px 4px 0 0; }
+.tstack i.tover { background: var(--over-fill); }   /* a month over budget: the whole column in the over red */
+.swatch.over { background: var(--over-fill); }
+.tbud.on-bar { left: 6px; right: 6px; background: repeating-linear-gradient(90deg, var(--surface) 0 6px, transparent 6px 10px); }   /* where the budget was, drawn on the red column */
 .tcap { position: absolute; left: 50%; transform: translateX(-50%); margin-bottom: 3px; padding: 0 3px; border-radius: 3px; background: var(--surface); text-align: center; font-size: 10.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 1; }
 .tcap.over { color: var(--over); font-weight: 700; }
 .tbud { position: absolute; left: -3px; right: -3px; height: 1.5px; margin-bottom: -0.75px; background: repeating-linear-gradient(90deg, var(--ink-soft) 0 6px, transparent 6px 10px); }

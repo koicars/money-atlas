@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.28.2';
+const VERSION = '0.28.3';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -640,7 +640,8 @@ function everydayTrend(m, slots) {
     return `<button class="tcol${r.month === m ? ' on' : ''}" data-action="month-pick" data-month="${r.month}" aria-pressed="${r.month === m}" aria-label="${esc(`${monthLabel(r.month)} ${yen(r.total)}${r.budget ? L(`、予算 ${yen(r.budget)}`, `, budget ${yen(r.budget)}`) : ''}${over ? L('、予算オーバー', ', over budget') : ''}`)}">
         <span class="plot">
           ${r.budget && r.budget <= max ? `<span class="tbud" style="bottom:${pctOf(r.budget, max)}%"></span>` : ''}
-          ${r.total ? `<span class="tstack" style="height:${h}%">${parts.map(([s, v]) => `<i class="c${s}" style="flex-grow:${v}"></i>`).join('')}</span>
+          ${r.total ? `<span class="tstack" style="height:${h}%">${over ? '<i class="tover" style="flex-grow:1"></i>' : parts.map(([s, v]) => `<i class="c${s}" style="flex-grow:${v}"></i>`).join('')}</span>
+          ${over && r.budget <= max ? `<span class="tbud on-bar" style="bottom:${pctOf(r.budget, max)}%"></span>` : ''}
           ${cut ? '<span class="tcut" aria-hidden="true"></span>' : ''}
           <span class="tcap${over ? ' over' : ''}" style="bottom:${h}%">${num(r.total)}</span>` : ''}
         </span>
@@ -658,7 +659,7 @@ function everydayTrend(m, slots) {
     <div class="chips trend-chips" role="group" aria-label="${L('カテゴリで絞り込む', 'Filter by category')}">${chips}</div>
     <section class="group pad">
       <div class="trend2" role="group" aria-label="${L('月ごとのふだんの出費', 'Everyday spending by month')}">${cols}</div>
-      ${anyBudget || anyCut ? `<div class="chart-legend">${anyBudget ? `<span><i class="swatch line-budget"></i>${L('予算', 'Budget')}</span>` : ''}${anyOver ? `<span><b class="over-key">${L('赤い数字', 'Red')}</b>${L('は予算オーバー', ' = over budget')}</span>` : ''}${anyCut ? `<span><i class="swatch cut"></i>${L('途中を省略', 'Shortened to fit')}</span>` : ''}</div>` : ''}
+      ${anyBudget || anyCut ? `<div class="chart-legend">${anyBudget ? `<span><i class="swatch line-budget"></i>${L('予算', 'Budget')}</span>` : ''}${anyOver ? `<span><i class="swatch over"></i>${L('予算オーバーの月', 'Over budget')}</span>` : ''}${anyCut ? `<span><i class="swatch cut"></i>${L('途中を省略', 'Shortened to fit')}</span>` : ''}</div>` : ''}
     </section>`;
 }
 
