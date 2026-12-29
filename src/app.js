@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.28.3';
+const VERSION = '0.28.4';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -1150,8 +1150,9 @@ function viewRecurring() {
       // Same icon tile as the records: GROW and WASTE coloured, NEED plain.
       const tag = kind !== 'savings' && (r.tag === 'grow' || r.tag === 'waste') ? r.tag : '';
       const icon = kind === 'savings' ? 'piggy' : catIcon(r.categoryId);
+      const cat = kind !== 'savings' && !(kind === 'subscription' && r.categoryId === 'subscriptions') && catById(r.categoryId);
       const open = `<span class="tile-icon${tag ? ' ' + tag : ''}" ${tag ? `role="img" aria-label="${TAG_LABEL[tag]}"` : 'aria-hidden="true"'}>${iconSvg(icon, 18)}</span>
-        <span class="main stack"><span class="title">${esc(r.name)}</span><span class="sub">${when} · ${r.cycle === 'yearly' ? L('毎年', 'Yearly') : L('毎月', 'Monthly')}</span></span>
+        <span class="main stack"><span class="title">${esc(r.name)}</span><span class="sub">${cat ? `${esc(cname(cat))} · ` : ''}${when} · ${r.cycle === 'yearly' ? L('毎年', 'Yearly') : L('毎月', 'Monthly')}</span></span>
         <span class="amount">${yen(r.amount)}</span>`;
       // Subscriptions come and go with use, so they get a switch on the row itself.
       if (kind !== 'subscription') return `<button class="row entry-row" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>`;
@@ -1300,6 +1301,7 @@ function dismissSheet() {
     $('#sheet').innerHTML = sheet ? sheetMarkup() : recurringMarkup();
     openedAs = was;
     $('#sheet').hidden = false; $('#backdrop').hidden = false;
+    if (!sheet) showPickedChip();
     requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
   } });
 }
@@ -1732,6 +1734,7 @@ function openRecurringSheet(item, draft = null) {
   $('#sheet').innerHTML = recurringMarkup();
   markOpened();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
+  showPickedChip();
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
 }
 
@@ -1749,9 +1752,25 @@ function recurringDateNote(r) {
 /** "サブスク · NEED · 3日前にお知らせ": what 詳細 holds, while it is closed. */
 function recurringSummary(r) {
   if (r.kind === 'savings') return KIND_LABEL.savings;
-  const c = catById(r.categoryId);
   const remind = r.remindDaysBefore ? L(r.remindDaysBefore === 1 ? '前日にお知らせ' : `${r.remindDaysBefore}日前にお知らせ`, `Reminder ${r.remindDaysBefore === 1 ? '1 day' : `${r.remindDaysBefore} days`} before`) : '';
-  return [...new Set([KIND_LABEL[r.kind], c ? cname(c) : '', TAG_LABEL[r.tag], remind].filter(Boolean))].join(' · ');
+  return [KIND_LABEL[r.kind], TAG_LABEL[r.tag], remind].filter(Boolean).join(' · ');
+}
+
+/** Where a recurring payment is counted, so a bill filed under the wrong category shows before it is saved. */
+function recurringCatNote(r) {
+  const c = catById(r.categoryId);
+  if (!c) return '';
+  if (c.kind === 'fixed') return L('固定費として数えます。ふだんの予算には入りません。', 'Counted as a fixed cost, outside your everyday budget.');
+  if (c.kind === 'sinking') return L(`「${cname(c)}」の積み立てから払います。`, `Paid from your ${cname(c)} fund.`);
+  return budgetBy() === 'category'
+    ? L(`「${cname(c)}」の予算に入ります。`, `Counts toward your ${cname(c)} budget.`)
+    : L('ふだんの出費の予算に入ります。', 'Counts toward your everyday budget.');
+}
+
+/** Scroll the category chips so the chosen one is in view (the bill categories come first). */
+function showPickedChip() {
+  const row = $('#sheet .r-cats'), chip = row?.querySelector('[aria-pressed="true"]');
+  if (chip) row.scrollLeft = Math.max(0, chip.offsetLeft - row.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2);
 }
 
 function recurringMarkup() {
@@ -1776,6 +1795,10 @@ function recurringMarkup() {
       <p class="note" id="r-date-note" style="padding-left:4px">${recurringDateNote(r)}</p>
       <div class="section-head" style="padding-left:4px"><span>${L('くり返し', 'Repeats')}</span></div>
       ${seg('r-cycle', r.cycle, [['monthly', L('毎月', 'Monthly')], ['yearly', L('毎年', 'Yearly')]])}
+      ${r.kind === 'savings' ? '' : `
+      <div class="section-head" style="padding-left:4px"><span>${L('カテゴリ', 'Category')}</span></div>
+      <div class="chips r-cats" style="padding-top:0">${cats.map((c) => `<button class="chip" data-action="r-cat" data-cat="${esc(c.id)}" aria-pressed="${r.categoryId === c.id}">${iconSvg(c.icon, 16)}${esc(cname(c))}</button>`).join('')}</div>
+      <p class="note" style="padding:2px 4px 0">${esc(recurringCatNote(r))}</p>`}
       <section class="group" style="margin-top:16px">
         <button class="row plain" data-action="r-more" aria-expanded="${!!r.more}">
           <span class="main stack"><span class="title">${L('詳細', 'Details')}</span>${r.more ? '' : `<span class="sub">${esc(recurringSummary(r))}</span>`}</span>
@@ -1786,8 +1809,6 @@ function recurringMarkup() {
       <div class="section-head" style="padding-left:4px"><span>${L('種類', 'Type')}</span></div>
       ${seg('r-kind', r.kind, [['fixed', KIND_LABEL.fixed], ['subscription', KIND_LABEL.subscription], ['savings', KIND_LABEL.savings]])}
       ${r.kind === 'savings' ? `<p class="note" style="padding-left:4px">${L('先取り貯蓄は支出として記録しません。毎月いくら未来に回しているかを見えるようにするためのものです。', 'Savings aren’t recorded as spending. They show how much you put toward the future each month.')}</p>` : `
-      <div class="section-head" style="padding-left:4px"><span>${L('カテゴリ', 'Category')}</span></div>
-      <div class="chips" style="padding-top:0">${cats.map((c) => `<button class="chip" data-action="r-cat" data-cat="${esc(c.id)}" aria-pressed="${r.categoryId === c.id}">${iconSvg(c.icon, 16)}${esc(cname(c))}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>${L('タグ', 'Tag')}</span></div>
       <div class="seg" role="group">${['need', 'grow', 'waste'].map((t) => `<button class="tag-${t}" data-action="r-tag" data-v="${t}" aria-pressed="${r.tag === t}"><i class="tdot" aria-hidden="true"></i>${TAG_LABEL[t]}</button>`).join('')}</div>
       <div class="section-head" style="padding-left:4px"><span>${L('更新前のお知らせ（アプリ内）', 'Reminder before renewal (in the app)')}</span></div>
@@ -1803,6 +1824,7 @@ function recurringMarkup() {
 function refreshRecurringSheet() {
   const focused = document.activeElement?.dataset?.rfield;
   $('#sheet').innerHTML = recurringMarkup();
+  showPickedChip();
   if (focused) { const el = $(`#sheet [data-rfield="${focused}"]`); el?.focus(); if (el?.setSelectionRange && el.type !== 'date') el.setSelectionRange(el.value.length, el.value.length); }
 }
 
