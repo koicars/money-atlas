@@ -72,7 +72,7 @@ export function listDay(iso, today) {
 
 /** Built-in category names in English, used while the person has not renamed them. */
 const CATEGORY_EN = {
-  food: { 食費: 'Food' }, daily: { 日用品: 'Household' }, transport: { 交通: 'Transit' }, social: { 交際: 'Social' },
+  food: { 食費: 'Food' }, daily: { 日用品: 'Living' }, transport: { 交通: 'Transit' }, social: { 交際: 'Social' },
   hobby: { 趣味: 'Hobbies' }, clothing: { '服・美容': 'Clothes', 服: 'Clothes' }, health: { 医療: 'Health' },
   books: { 学び: 'Learning', 本: 'Books' }, travel: { 旅行: 'Travel' }, other: { その他: 'Other' },
   utilities: { '水道・光熱': 'Utilities' }, housing: { 住まい: 'Housing' }, insurance: { 保険: 'Insurance' },
