@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.28.5';
+const VERSION = '0.28.6';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -457,8 +457,8 @@ function budgetTotals(month = null) {
   const live = state.categories.filter((c) => !c.archived);
   const amount = (c) => (month ? budgetFor(state.budget, c.id, month) : state.budget.standard[c.id] ?? 0);
   const std = (kind) => live.filter((c) => c.kind === kind).reduce((s, c) => s + amount(c), 0);
-  const fixed = live.filter((c) => c.kind === 'fixed')
-    .reduce((s, c) => s + state.recurring.filter((r) => r.active && r.categoryId === c.id && r.kind !== 'savings').reduce((a, r) => a + monthly(r), 0), 0);
+  // Every bill category counts, archived ones too: their payments are still recorded each month.
+  const fixed = state.categories.filter((c) => c.kind === 'fixed').reduce((s, c) => s + plannedFor(c.id), 0);
   const variable = budgetBy() === 'total' ? (month ? simpleFor(state.budget, month) : state.budget.simple ?? 0) : std('variable'), sinking = std('sinking');
   return { variable, sinking, fixed, total: variable + sinking + fixed };
 }
@@ -871,8 +871,17 @@ function viewBudgetStandard() {
       ${nameBtn(c)}${input(c)}
       <button class="fund-detail" data-action="c-edit" data-id="${esc(c.id)}" tabindex="-1" aria-hidden="true"><span class="fund-sub">${fundSub(c)}</span></button>
     </div>`).join('');
-  // Only fixed categories with a payment in Recurring; every category is listed under Settings → Categories.
-  const fixed = ofKind('fixed').filter((c) => plannedFor(c.id) > 0).map((c) => `<div class="row plain">${nameBtn(c)}<span class="fixed-amount">${yen(plannedFor(c.id))}</span></div>`).join('');
+  // Only fixed categories with a payment in Recurring (archived ones too); each names the payments it holds,
+  // so it is plain what is in the total. Every category is listed under Settings → Categories.
+  const payName = (r) => (r.cycle === 'yearly' ? L(`${r.name}（年払い）`, `${r.name} (yearly)`) : r.name);
+  const fixed = state.categories.filter((c) => c.kind === 'fixed' && plannedFor(c.id) > 0).map((c) => {
+    const names = state.recurring.filter((r) => r.active && r.categoryId === c.id && r.kind !== 'savings').map(payName).join(' · ');
+    return `<button class="row plain fixed-row" data-action="c-edit" data-id="${esc(c.id)}"><span class="main stack"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="sub">${esc(names)}</span></span><span class="fixed-amount">${yen(plannedFor(c.id))}</span></button>`;
+  }).join('');
+  // Recurring payments filed under an everyday category or a fund: they come out of that budget, so adding
+  // them to fixed costs too would count them twice. Listed so nothing in Recurring goes missing here.
+  const elsewhere = state.recurring.filter((r) => r.active && r.kind !== 'savings' && catById(r.categoryId)?.kind !== 'fixed').map((r) => `
+    <button class="row plain fixed-row" data-action="r-edit" data-id="${esc(r.id)}"><span class="main stack"><span class="title">${ico(r.categoryId)}${esc(payName(r))}</span><span class="sub">${esc(recurringCatNote(r) || L('カテゴリがありません。', 'No category.'))}</span></span><span class="fixed-amount">${yen(monthly(r))}</span>${chev}</button>`).join('');
   return `
     <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}${L('設定', 'Settings')}</button></div>
     <h1 class="large-title">${L('いつもの予算', 'Monthly budget')}</h1>
@@ -905,6 +914,10 @@ function viewBudgetStandard() {
       <button class="row plain" data-action="tab" data-tab="recurring"><span class="main"><span class="title link">${L('定期で登録・変更する', 'Add or change in Recurring')}</span></span>${chev}</button>
     </section>
     <p class="note">${L('家賃やサブスクなど。金額は「定期」に登録した支払いから自動で入ります。', 'Rent, subscriptions and so on. Amounts come from the payments in Recurring.')}</p>
+
+    ${elsewhere ? `<div class="section-head"><span>${L('ほかの予算に入る定期の支払い', 'Recurring payments in other budgets')}</span></div>
+    <section class="group">${elsewhere}</section>
+    <p class="note">${L('カテゴリの予算から引かれるので、固定費には足していません（二重に数えないため）。固定費にするには、押してカテゴリを変えてください。', 'These come out of their category’s budget, so they aren’t added to fixed costs too. To make one a fixed cost, tap it and change its category.')}</p>` : ''}
 
     <section class="group" style="margin-top:20px">
       <button class="row plain" data-action="settings-view" data-view="month" data-from="budget"><span class="main"><span class="title">${L('特定の月だけ変える', 'Change one month')}</span></span>${chev}</button>
