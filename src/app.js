@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.28.8';
+const VERSION = '0.29.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -31,8 +31,8 @@ const state = {
   reportCat: null,       // Insights: the one everyday category the monthly chart shows (null: all)
   reportList: null,      // Insights: the category whose records are open
   reportScroll: 0,
-  settingsView: 'main',   // 'main' | 'budget' | 'month' | 'categories' | 'help'
-  settingsFrom: 'main',   // where 'month' was opened from, for its back button
+  settingsView: 'main',   // 'main' | 'month' | 'categories' | 'help'
+  budgetView: 'main',     // the Budget tab: 'main' | 'month' (Change one month)
   homeView: 'main',       // 'main' | 'records'
   goalView: null,         // the goal whose page is open (a fund's category id), over whichever tab opened it
   goalScroll: 0,
@@ -373,7 +373,7 @@ function budgetBy() {
 }
 const CAT_KIND_LABEL = {
   get variable() { return L('ふだん', 'Everyday'); },
-  get sinking() { return L('積み立て', 'Saving up'); },
+  get sinking() { return L('積み立て', 'Funds'); },
   get fixed() { return L('固定費', 'Fixed costs'); },
 };
 
@@ -588,7 +588,7 @@ function budgetRow(r, kind, max, slots, groupSum, m) {
 /** The month by category, in three groups: everyday (against the budget), saving up, fixed costs. */
 function categoryGroups(m, slots) {
   const rows = breakdown(state.entries, state.categories, state.budget, m);
-  const groups = [['variable', L('ふだんの出費', 'Everyday')], ['sinking', L('積み立て', 'Saving up')], ['fixed', L('固定費', 'Fixed costs')]];
+  const groups = [['variable', L('ふだんの出費', 'Everyday')], ['sinking', L('積み立て', 'Funds')], ['fixed', L('固定費', 'Fixed costs')]];
   const html = groups.map(([kind, label]) => {
     const list = rows.filter((r) => r.category.kind === kind && (r.amount > 0 || r.limit > 0));
     if (!list.length) return '';
@@ -856,38 +856,73 @@ function skipBudgetRow() {
     <p class="note">${note}</p>`;
 }
 
-function viewBudgetStandard() {
-  const by = budgetBy();
-  const live = state.categories.filter((c) => !c.archived);
-  const ofKind = (k) => live.filter((c) => c.kind === k);
-  const chev = `<span class="chev" aria-hidden="true">${ICON.right}</span>`;
-  const nameBtn = (c, extra = '') => `<button class="cat-name" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(L(`${cname(c)}を編集`, `Edit ${cname(c)}`))}">${ico(c.id)}<span class="title">${esc(cname(c))}</span>${extra}</button>`;
-  const input = (c) => `<span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(L(`${cname(c)}の毎月の予算`, `Monthly budget for ${cname(c)}`))}">`;
-  // By category, each everyday category takes its own amount. Names and icons are edited under Settings → Categories.
-  const everyday = by === 'category' ? ofKind('variable').map((c) => `<div class="row plain">${nameBtn(c)}${input(c)}</div>`).join('') : '';
-  // Funds: the monthly amount, and where each stands (and how far from its goal).
+/** The plan against take-home pay: bills and subscriptions go out, savings and funds go to the future, everyday is to spend. */
+function planTotals() {
+  const t = budgetTotals();
+  const savings = state.recurring.filter((r) => r.active && r.kind === 'savings').reduce((s, r) => s + monthly(r), 0);
+  const income = state.budget.income ?? 0;
+  const out = t.fixed, future = savings + t.sinking, spend = t.variable;
+  return { income, out, savings, funds: t.sinking, future, spend, left: income - out - future - spend };
+}
+
+/** Everything under the take-home pay: the split bar, the three parts, and what is left to plan (or how far over). */
+function planBody() {
+  const p = planTotals();
+  const key = (cls, label, sub, n, extra = '') => `<div class="plan-key${extra}"><i class="plan-dot ${cls}" aria-hidden="true"></i><span class="plan-name">${label}<small>${sub}</small></span><b>${yen(n)}</b></div>`;
+  const keys = key('out', L('出ていく', 'Goes out'), L('固定費・サブスク', 'Bills and subscriptions'), p.out)
+    + key('future', L('未来へ', 'For the future'), L('先取り貯蓄・積み立て', 'Savings and funds'), p.future)
+    + key('spend', L('使う', 'To spend'), L('ふだんの出費', 'Everyday spending'), p.spend);
+  if (!p.income) return `${keys}<p class="plan-hint">${L('毎月の手取りを入れると、ぜんぶが手取りの中に収まっているか分かります。', 'Enter your monthly take-home pay to see whether everything fits in it.')}</p>`;
+  const over = p.left < 0;
+  // Scaled to the pay, or to the plan when the plan is bigger (the pay is then marked on the bar).
+  const scale = Math.max(p.income, p.out + p.future + p.spend);
+  const w = (n) => `${((n / scale) * 100).toFixed(2)}%`;
+  const bar = `<div class="plan-bar" aria-hidden="true">${p.out ? `<i class="out" style="width:${w(p.out)}"></i>` : ''}${p.future ? `<i class="future" style="width:${w(p.future)}"></i>` : ''}${p.spend ? `<i class="spend" style="width:${w(p.spend)}"></i>` : ''}${over ? `<span class="plan-over-zone" style="left:${w(p.income)}"></span>` : ''}</div>`;
+  const last = over
+    ? key('over', L('手取りをオーバー', 'Over your take-home pay'), L('どこかを減らすと収まります', 'Trim something to make it fit'), -p.left, ' plan-left over')
+    : key('rest', L('まだ割り当てていない', 'Not planned yet'), L('先取り貯蓄・積み立て・ふだんに回せます', 'Put it toward savings, a fund or everyday'), p.left, ' plan-left');
+  return bar + keys + last;
+}
+
+/** The top of the Budget tab: take-home pay, typed straight in, and the plan under it. */
+function planCard() {
+  const v = state.budget.income;
+  return `<section class="group pad plan-card">
+      <label class="hero-label" for="b-income">${L('毎月の手取り', 'Take-home pay')}</label>
+      <div class="plan-pay"><span class="yen">¥</span><input id="b-income" class="plan-input" inputmode="numeric" data-budget="__income" value="${v ? num(v) : ''}" placeholder="0" autocomplete="off" aria-label="${L('毎月の手取り', 'Monthly take-home pay')}">${ICON.pencil}</div>
+      <div id="plan-body">${planBody()}</div>
+    </section>`;
+}
+
+/** Refresh the plan and the section totals after an amount changes, without re-rendering (focus stays put). */
+function refreshPlan() {
+  const body = $('#plan-body'); if (body) body.innerHTML = planBody();
+  const t = budgetTotals();
+  const f = $('[data-plan-sum="funds"]'); if (f) f.textContent = yen(t.sinking);
+  const e = $('[data-plan-sum="everyday"]'); if (e) e.textContent = yen(t.variable);
+}
+
+const nameBtn = (c) => `<button class="cat-name" data-action="c-edit" data-id="${esc(c.id)}" aria-label="${esc(L(`${cname(c)}を編集`, `Edit ${cname(c)}`))}">${ico(c.id)}<span class="title">${esc(cname(c))}</span></button>`;
+const budgetInput = (c) => `<span style="color:var(--ink-soft)">¥</span><input class="budget-input" id="b-${esc(c.id)}" inputmode="numeric" data-budget="${esc(c.id)}" value="${state.budget.standard[c.id] ? num(state.budget.standard[c.id]) : ''}" placeholder="0" aria-label="${esc(L(`${cname(c)}の毎月の予算`, `Monthly budget for ${cname(c)}`))}">`;
+
+/** Funds in the Budget tab: the monthly amount, and where each stands (and how far from its goal). */
+function planFunds() {
+  const funds = state.categories.filter((c) => !c.archived && c.kind === 'sinking');
   // The status gets its own full-width line under the name, so it never squeezes beside the amount.
-  const sinking = ofKind('sinking').map((c) => `<div class="row plain fund-row">
-      ${nameBtn(c)}${input(c)}
+  const rows = funds.map((c) => `<div class="row plain fund-row">
+      ${nameBtn(c)}${budgetInput(c)}
       <button class="fund-detail" data-action="c-edit" data-id="${esc(c.id)}" tabindex="-1" aria-hidden="true"><span class="fund-sub">${fundSub(c)}</span></button>
     </div>`).join('');
-  // Only fixed categories with a payment in Recurring (archived ones too); each names the payments it holds,
-  // so it is plain what is in the total. Every category is listed under Settings → Categories.
-  const payName = (r) => (r.cycle === 'yearly' ? L(`${r.name}（年払い）`, `${r.name} (yearly)`) : r.name);
-  const fixed = state.categories.filter((c) => c.kind === 'fixed' && plannedFor(c.id) > 0).map((c) => {
-    const names = state.recurring.filter((r) => r.active && r.categoryId === c.id && r.kind !== 'savings').map(payName).join(' · ');
-    return `<button class="row plain fixed-row" data-action="c-edit" data-id="${esc(c.id)}"><span class="main stack"><span class="title">${ico(c.id)}${esc(cname(c))}</span><span class="sub">${esc(names)}</span></span><span class="fixed-amount">${yen(plannedFor(c.id))}</span></button>`;
-  }).join('');
-  // Recurring payments filed under an everyday category or a fund: they come out of that budget, so adding
-  // them to fixed costs too would count them twice. Listed so nothing in Recurring goes missing here.
-  const elsewhere = state.recurring.filter((r) => r.active && r.kind !== 'savings' && catById(r.categoryId)?.kind !== 'fixed').map((r) => `
-    <button class="row plain fixed-row" data-action="r-edit" data-id="${esc(r.id)}"><span class="main stack"><span class="title">${ico(r.categoryId)}${esc(payName(r))}</span><span class="sub">${esc(recurringCatNote(r) || L('カテゴリがありません。', 'No category.'))}</span></span><span class="fixed-amount">${yen(monthly(r))}</span>${chev}</button>`).join('');
-  return `
-    <div class="topbar" style="justify-content:flex-start"><button class="text-back" data-action="settings-view" data-view="main">${ICON.left}${L('設定', 'Settings')}</button></div>
-    <h1 class="large-title">${L('いつもの予算', 'Monthly budget')}</h1>
-    <section class="group pad" id="budget-summary">${budgetSummary(null)}</section>
+  return `<div class="section-head"><span><i class="plan-dot future" aria-hidden="true"></i>${CAT_KIND_LABEL.sinking}</span><span class="plan-sum" data-plan-sum="funds">${yen(budgetTotals().sinking)}</span></div>
+    <section class="group">${rows}<button class="row plain add-row" data-action="c-new"><span class="main"><span class="title">${L('＋ 積み立てを追加', '＋ Add a fund')}</span></span></button></section>
+    <p class="note">${L('使わなかった分が貯まっていく、別枠のお金です。「今日の残り」には入りません。カテゴリを押すと、目標を決めたり、積み立てをやめたりできます。', 'Pots that build up with what you don’t spend. Not part of “Left for today”. Tap one to set a goal or stop saving.')}</p>`;
+}
 
-    <div class="section-head"><span>${L('ふだんの出費', 'Everyday spending')}</span></div>
+/** Everyday spending in the Budget tab: one amount or by category, then the carry-over switch. */
+function planEveryday() {
+  const by = budgetBy();
+  const cats = state.categories.filter((c) => !c.archived && c.kind === 'variable');
+  return `<div class="section-head" id="plan-everyday"><span><i class="plan-dot spend" aria-hidden="true"></i>${L('ふだんの出費', 'Everyday spending')}</span><span class="plan-sum" data-plan-sum="everyday">${yen(budgetTotals().variable)}</span></div>
     <div class="seg" role="group" aria-label="${L('ふだんの出費の決め方', 'How to budget everyday spending')}" style="margin-bottom:10px;grid-template-columns:repeat(2,minmax(0,1fr))">
       <button data-action="budget-by" data-by="total" aria-pressed="${by === 'total'}">${L('まとめて決める', 'One amount')}</button>
       <button data-action="budget-by" data-by="category" aria-pressed="${by === 'category'}">${L('カテゴリごとに決める', 'By category')}</button>
@@ -899,31 +934,10 @@ function viewBudgetStandard() {
       </div>
     </section>
     <p class="note">${L('食費や日用品などを分けずに、1つの金額で決めます。ホームの「今月の予算」と「今日の残り」は、この金額から計算します。', 'One amount for food, daily needs and the rest. This month’s budget on Home, and what’s left for today, come from it.')}</p>`
-    : `<section class="group">${everyday}</section>
+    : `<section class="group">${cats.map((c) => `<div class="row plain">${nameBtn(c)}${budgetInput(c)}</div>`).join('')}</section>
     <p class="note">${L('カテゴリごとの金額の合計から「今日の残り」を計算します。', '“Left for today” is worked out from the total of these amounts.')}</p>`}
-
-    ${carryRow()}
-
-    ${sinking ? `<div class="section-head"><span>${CAT_KIND_LABEL.sinking}</span></div>
-    <section class="group">${sinking}</section>
-    <p class="note">${L('使わなかった分が貯まっていく、別枠のお金です。「今日の残り」には入りません。カテゴリを押すと、目標を決めたり、積み立てをやめたりできます。', 'Pots that build up with what you don’t spend. Not part of “Left for today”. Tap one to set a goal or stop saving.')}</p>` : ''}
-
-    <div class="section-head"><span>${CAT_KIND_LABEL.fixed}</span></div>
-    <section class="group">
-      ${fixed}
-      <button class="row plain" data-action="tab" data-tab="recurring"><span class="main"><span class="title link">${L('定期で登録・変更する', 'Add or change in Recurring')}</span></span>${chev}</button>
-    </section>
-    <p class="note">${L('家賃やサブスクなど。金額は「定期」に登録した支払いから自動で入ります。', 'Rent, subscriptions and so on. Amounts come from the payments in Recurring.')}</p>
-
-    ${elsewhere ? `<div class="section-head"><span>${L('ほかの予算に入る定期の支払い', 'Recurring payments in other budgets')}</span></div>
-    <section class="group">${elsewhere}</section>
-    <p class="note">${L('カテゴリの予算から引かれるので、固定費には足していません（二重に数えないため）。固定費にするには、押してカテゴリを変えてください。', 'These come out of their category’s budget, so they aren’t added to fixed costs too. To make one a fixed cost, tap it and change its category.')}</p>` : ''}
-
-    <section class="group" style="margin-top:20px">
-      <button class="row plain" data-action="settings-view" data-view="month" data-from="budget"><span class="main"><span class="title">${L('特定の月だけ変える', 'Change one month')}</span></span>${chev}</button>
-    </section>`;
+    ${carryRow()}`;
 }
-
 /** Amounts that can differ for one month: the overall amount or the everyday categories (whichever is in use), and funds. Fixed costs follow Recurring. */
 function monthIds() {
   const by = budgetBy();
@@ -975,8 +989,8 @@ function viewBudgetMonth(month) {
     : live.filter((c) => c.kind === 'variable').map(catRow).join('');
   const sinking = live.filter((c) => c.kind === 'sinking').map(catRow).join('');
   return `
-    <div class="topbar" style="justify-content:flex-start">${state.settingsFrom === 'budget'
-      ? `<button class="text-back" data-action="settings-view" data-view="budget">${ICON.left}${L('いつもの予算', 'Monthly budget')}</button>`
+    <div class="topbar" style="justify-content:flex-start">${state.tab === 'recurring'
+      ? `<button class="text-back" data-action="plan-back">${ICON.left}${L('予算', 'Budget')}</button>`
       : `<button class="text-back" data-action="settings-view" data-view="main">${ICON.left}${L('設定', 'Settings')}</button>`}</div>
     <h1 class="large-title">${L('特定の月だけ変える', 'Change one month')}</h1>
     <section class="group pad" style="margin-bottom:12px"><div class="month-nav">
@@ -988,12 +1002,11 @@ function viewBudgetMonth(month) {
     <div class="section-head"><span>${L('ふだんの出費', 'Everyday spending')}</span></div>
     <section class="group">${everyday}</section>
     ${sinking ? `<div class="section-head"><span>${CAT_KIND_LABEL.sinking}</span></div><section class="group">${sinking}</section>` : ''}
-    <p class="note">${L('空欄はいつもの金額のままです（薄い数字）。この月だけ変えたいところに金額を入れてください。固定費は「定期」の金額のままです。', 'Empty fields keep the usual amount (in grey). Enter an amount only where this month is different. Fixed costs follow Recurring.')}</p>
+    <p class="note">${L('空欄はいつもの金額のままです（薄い数字）。この月だけ変えたいところに金額を入れてください。固定費は「予算」タブの定期の金額のままです。', 'Empty fields keep the usual amount (in grey). Enter an amount only where this month is different. Fixed costs follow Recurring.')}</p>
     <section class="group" id="budget-reset" style="margin-top:12px" ${Object.keys(o).length ? '' : 'hidden'}><button class="row plain" data-action="budget-reset-month"><span class="main"><span class="title tag-waste">${L('この月をいつもの金額に戻す', 'Reset this month to usual')}</span></span></button></section>`;
 }
 
 function viewSettings() {
-  if (state.settingsView === 'budget') return viewBudgetStandard();
   if (state.settingsView === 'month') return viewBudgetMonth(state.budgetMonth);
   if (state.settingsView === 'categories') return viewCategories();
   if (state.settingsView === 'help') return viewHelp();
@@ -1011,8 +1024,8 @@ function viewSettings() {
     <h1 class="large-title">${L('設定', 'Settings')}</h1>
     <div class="section-head"><span>${L('予算', 'Budget')}</span></div>
     <section class="group settings-budget">
-      <button class="row plain" data-action="settings-view" data-view="budget">
-        <span class="main stack"><span class="title">${L('いつもの予算', 'Monthly budget')}</span><span class="sub">${L('金額・繰り越し・積み立て', 'Amount and carry-over')}</span></span>
+      <button class="row plain" data-action="open-budget">
+        <span class="main stack"><span class="title">${L('いつもの予算', 'Monthly budget')}</span><span class="sub">${L('「予算」タブで、手取り・定期・予算をまとめて決めます', 'Set pay, recurring and budgets in the Budget tab')}</span></span>
         <span class="amount" style="font-weight:400;color:var(--ink-soft)">${t.variable || t.sinking ? yen(t.variable) : L('未設定', 'Not set')}</span>
         <span class="chev" aria-hidden="true">${ICON.right}</span>
       </button>
@@ -1109,7 +1122,7 @@ function viewHelp() {
     ${part(L('ホームの数字', 'The numbers on Home'), L(`<p><b>今月の予算</b>　予算のうち「使った」分と「残り」です。下の「1日あたり」は、残りを月末までの日数で割った金額です（その日の朝の残りで計算するので、1日の中では変わりません。予算を超えたら ¥0 です）。記録画面の「記録後、今日の残り」は、1日あたりから今日使った分を引いた残りです。家賃などの固定費と、積み立てをオンにしたカテゴリの出費は入りません。予算は設定の「いつもの予算」で決めます（まとめて1つの金額でも、カテゴリごとでも）。年末や旅行の月は「特定の月だけ変える」で変えられます。押すと今月の記録が開きます。</p>
       <p><b>自己投資</b>　直近1年に自分で選んで使ったお金のうち、GROW の割合です。家賃などの固定費は含めません。大きな買い物1回で揺れないよう、1年で見ます。</p>`, `<p><b>This month’s budget</b>　What you’ve spent of the budget, and what’s left. “Per day” underneath is what’s left divided by the days to go (worked out from the morning’s balance, so it holds steady through the day; ¥0 once you’re over budget). On the record screen, “left for today” is the per-day amount minus what you’ve spent today. Fixed costs like rent and spending in categories you save up in aren’t included. Set the budget in Settings → Monthly budget (as one amount or by category), and use Change one month for a holiday month. Tap it to open this month’s records.</p>
       <p><b>Invested in yourself</b>　Of the money you chose to spend over the past year, the share tagged GROW. Fixed costs like rent are left out. It looks at a whole year so one big purchase doesn’t swing it.</p>`))}
-    ${part(L('積み立て', 'Saving up'), L(`<p>服や旅行など、大きな買い物のために貯めたいカテゴリは、設定の「カテゴリ」でカテゴリを押して、「余った分を積み立てる」をオンにします。</p>
+    ${part(L('積み立て', 'Funds'), L(`<p>服や旅行など、大きな買い物のために貯めたいカテゴリは、設定の「カテゴリ」でカテゴリを押して、「余った分を積み立てる」をオンにします。</p>
       <p>毎月の予算のうち使わなかった分が貯まっていきます。目標（例：コート ¥120,000）を決めると、あと何か月で届くかが出ます。</p>
       <p>積み立てたお金は「今日の残り」に入らないので、ふだんの出費で減りません。貯まる前に買ったときはマイナスになり、翌月からの分で埋まります。数え始めは、オンにした月からです。</p>`, `<p>For a category you want to save up in for bigger buys (clothes, travel…), go to Settings → Categories, tap the category and turn on “Save up what’s left”.</p>
       <p>What you don’t spend of its monthly amount builds up. Set a goal (say, a coat for ¥120,000) to see how many months are left.</p>
@@ -1119,9 +1132,9 @@ function viewHelp() {
       <p>目標には、積み立ての余りと、「いつもの予算」で行き先を目標にした月の余りも入ります。ホームに出すかどうかと、どの目標を出すかは設定で選べます。</p>`, `<p>Make something you want (a car, a trip) a goal: Settings → “＋ Add a goal”. Give it a date to see how much it needs a day, a week and a month. You can add a photo too.</p>
       <p>When you decide not to buy something, choose “Skipped” at the top of the record screen and enter the amount. It comes off this month’s budget as if you’d spent it, and goes into the goal (you can keep skips off the budget under Settings → Goals). Every bit of waste you cut brings the goal closer.</p>
       <p>A goal also fills with what its fund doesn’t spend, and with the month’s leftovers when Monthly budget sends them there. Settings decides whether Home shows a goal, and which one.</p>`))}
-    ${part(L('定期の支払い', 'Recurring payments'), L(`<p>家賃、光熱費、サブスクなどを「定期」に登録すると、支払日に自動で記録されます。</p>
+    ${part(L('定期の支払い', 'Recurring payments'), L(`<p>家賃、光熱費、サブスクなどを「予算」タブに登録すると、支払日に自動で記録されます。</p>
       <p>サブスクは更新の数日前にホームでお知らせします。続けるか見直すきっかけにしてください。</p>
-      <p>先取り貯蓄は、支出には数えずに、毎月いくら未来に回しているかだけを表示します。</p>`, `<p>Add rent, utilities, subscriptions and so on in Recurring, and they’re recorded automatically on the day they’re paid.</p>
+      <p>先取り貯蓄は、支出には数えずに、毎月いくら未来に回しているかだけを表示します。</p>`, `<p>Add rent, utilities, subscriptions and so on in the Budget tab, and they’re recorded automatically on the day they’re paid.</p>
       <p>A few days before a subscription renews, Home lets you know — a good moment to ask whether to keep it.</p>
       <p>Savings aren’t counted as spending; they only show how much you put toward the future each month.</p>`))}
     ${part(L('分析', 'Insights'), L('<p>ホームの「今月の予算」をタップしても開きます。月ごとに、ふだんの出費が予算に対してどうだったか、カテゴリごとの予算と実際、月ごとの移り変わり（赤い数字は予算オーバーの月）、GROW と WASTE を見られます。カテゴリをタップすると、その月の記録が出ます。</p>', '<p>Tapping This month’s budget on Home opens it too. For each month it shows everyday spending against the budget, each category against its own budget, how spending changes month by month (red numbers are months over budget), and GROW and WASTE. Tap a category to see its records for the month.</p>'))}
@@ -1133,6 +1146,7 @@ function viewHelp() {
 }
 
 function viewRecurring() {
+  if (state.budgetView === 'month') return viewBudgetMonth(state.budgetMonth);
   const t = today();
   const active = state.recurring.filter((r) => r.active);
   const sum = (kind) => active.filter((r) => r.kind === kind).reduce((s, r) => s + monthly(r), 0);
@@ -1154,7 +1168,12 @@ function viewRecurring() {
     const items = state.recurring.filter((r) => r.kind === kind).sort((a, b) => (a.active === b.active ? a.nextDate.localeCompare(b.nextDate) : a.active ? -1 : 1));
     // Each kind ends with its own add row, so a new item lands where it will be listed.
     const add = `<button class="row plain add-row" data-action="r-new" data-kind="${kind}"><span class="main"><span class="title">${KIND_ADD[kind]}</span></span></button>`;
-    return `<div class="section-head"><span>${KIND_LABEL[kind]}</span></div><section class="group">${items.map((r) => {
+    // A bill or subscription filed under an everyday category or a fund is paid from that budget: it is
+    // counted there, so it shows in grey and stays out of this total (never counted twice).
+    const counted = (r) => r.active && (kind === 'savings' || catById(r.categoryId)?.kind === 'fixed');
+    const total = items.filter(counted).reduce((sum, r) => sum + monthly(r), 0);
+    const elsewhere = items.some((r) => r.active && !counted(r));
+    return `<div class="section-head"><span><i class="plan-dot ${kind === 'savings' ? 'future' : 'out'}" aria-hidden="true"></i>${KIND_LABEL[kind]}</span><span class="plan-sum">${yen(total)}</span></div><section class="group">${items.map((r) => {
       const days = daysUntil(r.nextDate, t);
       const soon = r.active && r.remindDaysBefore != null && days <= r.remindDaysBefore;
       const when = !r.active ? L('休止中', 'Paused') : soon
@@ -1165,30 +1184,25 @@ function viewRecurring() {
       const icon = kind === 'savings' ? 'piggy' : catIcon(r.categoryId);
       const cat = kind !== 'savings' && !(kind === 'subscription' && r.categoryId === 'subscriptions') && catById(r.categoryId);
       const open = `<span class="tile-icon${tag ? ' ' + tag : ''}" ${tag ? `role="img" aria-label="${TAG_LABEL[tag]}"` : 'aria-hidden="true"'}>${iconSvg(icon, 18)}</span>
-        <span class="main stack"><span class="title">${esc(r.name)}</span><span class="sub">${cat ? `${esc(cname(cat))} · ` : ''}${when} · ${r.cycle === 'yearly' ? L('毎年', 'Yearly') : L('毎月', 'Monthly')}</span></span>
-        <span class="amount">${yen(r.amount)}</span>`;
+        <span class="main stack"><span class="title">${esc(r.name)}</span><span class="sub">${cat ? `${esc(cname(cat))} · ` : ''}${when} · ${r.cycle === 'yearly' ? L(`毎年（月 ${yen(monthly(r))}）`, `Yearly (${yen(monthly(r))}/mo)`) : L('毎月', 'Monthly')}</span></span>
+        <span class="amount${r.active && !counted(r) ? ' faint-amt' : ''}">${yen(r.amount)}</span>`;
       // Subscriptions come and go with use, so they get a switch on the row itself.
       if (kind !== 'subscription') return `<button class="row entry-row" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>`;
       return `<div class="row entry-row sw-row${r.active ? '' : ' paused'}">
         <button class="sw-open" data-action="r-edit" data-id="${esc(r.id)}">${open}</button>
         <button class="sw-btn" role="switch" aria-checked="${r.active}" aria-label="${esc(r.active ? L(`${r.name}を休止する`, `Pause ${r.name}`) : L(`${r.name}を再開する`, `Resume ${r.name}`))}" data-action="r-switch" data-id="${esc(r.id)}"><span class="switch"></span></button>
       </div>`;
-    }).join('')}${add}</section>`;
+    }).join('')}${add}</section>${elsewhere ? `<p class="note">${L('薄い金額は、ふだんの出費や積み立ての予算から払う分です。そちらで数えるので、この合計には入れていません。', 'Amounts in grey are paid from an everyday or fund budget, so they’re counted there, not in this total.')}</p>` : ''}`;
   };
 
   return `
     <div class="topbar"></div>
-    <h1 class="large-title">${L('定期', 'Recurring')}</h1>
-    <section class="group pad">
-      <div class="hero-label">${L('毎月の固定費とサブスク', 'Bills and subscriptions per month')}</div>
-      <div class="hero-amount" style="font-size:36px"><span class="yen">¥</span>${num(fixed + subs)}</div>
-      ${savings ? `<div class="hero-all">${L('ぜんぶで', 'All together')}<b><span class="yen">¥</span>${num(fixed + subs + savings)}</b></div>` : ''}
-      <div class="legend">
-        <span>${KIND_LABEL.fixed}<b>${yen(fixed)}</b></span><span>${KIND_LABEL.subscription}<b>${yen(subs)}</b></span><span>${KIND_LABEL.savings}<b>${yen(savings)}</b></span>
-      </div>
-      ${subsYear ? `<p class="note" style="padding:12px 0 0">${L('サブスク費を一年に換算すると', 'Subscriptions over a year:')} <b style="color:var(--ink)">${yen(subsYear)}</b></p>` : ''}
-      ${paused ? `<p class="note" style="padding:6px 0 0">${L(`休止中のサブスクで <b class="goal-ink">年換算 ${yen(paused)}</b> 浮いています`, `Paused subscriptions save you <b class="goal-ink">${yen(paused)} a year</b>`)}</p>` : ''}
-    </section>
+    <h1 class="large-title">${L('予算', 'Budget')}</h1>
+    ${planCard()}
+    ${state.recurring.length ? '' : `<p class="note" style="padding:12px 4px 0">${L('家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。', 'Add rent, insurance, subscriptions and so on, and they’re recorded automatically on the day they’re paid.')}</p>`}
+    ${ideas.length ? `<div class="section-head"><span>${L('履歴から見つけました', 'Found in your records')}</span></div><section class="group">${ideaRows}</section>` : ''}
+    ${section('fixed')}${section('subscription')}
+    ${subsYear ? `<p class="note">${L('サブスク費を一年に換算すると', 'Subscriptions over a year:')} <b style="color:var(--ink)">${yen(subsYear)}</b>${paused ? L(`。休止中のサブスクで <b class="goal-ink">年換算 ${yen(paused)}</b> 浮いています`, `. Paused subscriptions save you <b class="goal-ink">${yen(paused)} a year</b>`) : ''}</p>` : ''}
     ${(() => {
       const subsList = active.filter((r) => r.kind === 'subscription').map((r) => ({ r, year: monthly(r) * 12 })).sort((a, b) => b.year - a.year);
       if (subsList.length < 2) return '';
@@ -1200,9 +1214,12 @@ function viewRecurring() {
           <span class="share-bar" aria-hidden="true"><span class="${r.tag === 'grow' ? 'grow' : r.tag === 'waste' ? 'over' : ''}" style="width:${((year / max) * 100).toFixed(1)}%"></span></span>
         </button>`).join('')}</section>`;
     })()}
-    ${ideas.length ? `<div class="section-head"><span>${L('履歴から見つけました', 'Found in your records')}</span></div><section class="group">${ideaRows}</section>` : ''}
-    ${section('fixed')}${section('subscription')}${section('savings')}
-    ${state.recurring.length ? '' : `<p class="note" style="padding:12px 4px 0">${L('家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。', 'Add rent, insurance, subscriptions and so on, and they’re recorded automatically on the day they’re paid.')}</p>`}
+    ${section('savings')}
+    ${planFunds()}
+    ${planEveryday()}
+    <section class="group" style="margin-top:20px">
+      <button class="row plain" data-action="plan-month"><span class="main"><span class="title">${L('特定の月だけ変える', 'Change one month')}</span></span><span class="chev" aria-hidden="true">${ICON.right}</span></button>
+    </section>
 `;
 }
 let recurringIdeas = [];
@@ -1210,7 +1227,7 @@ let recurringIdeas = [];
 /** The tab bar is in index.html; its labels follow the language. */
 const TAB_LABEL = {
   get today() { return L('ホーム', 'Home'); }, get report() { return L('分析', 'Insights'); },
-  get recurring() { return L('定期', 'Recurring'); }, get settings() { return L('設定', 'Settings'); },
+  get recurring() { return L('予算', 'Budget'); }, get settings() { return L('設定', 'Settings'); },
 };
 function applyLang() {
   setLang(resolveLang(state.settings.lang));
@@ -1942,7 +1959,7 @@ function categoryMarkup() {
       </section>
       <div class="section-head" style="padding-left:4px"><span>${L('種類', 'Type')}</span></div>
       ${seg('c-kind', fund ? 'variable' : c.kind, [['variable', CAT_KIND_LABEL.variable], ['fixed', CAT_KIND_LABEL.fixed]])}
-      ${c.kind === 'fixed' ? `<p class="note" style="padding-left:4px">${L('家賃やサブスクなど。「定期」に登録した支払いが入ります。', 'Rent, subscriptions and so on. Filled by your payments in Recurring.')}</p>` : `
+      ${c.kind === 'fixed' ? `<p class="note" style="padding-left:4px">${L('家賃やサブスクなど。「予算」タブに登録した支払いが入ります。', 'Rent, subscriptions and so on. Filled by your payments in the Budget tab.')}</p>` : `
       <section class="group" style="margin-top:10px">
         <button class="row plain" role="switch" aria-checked="${fund}" data-action="c-fund">
           <span class="main"><span class="title">${L('余った分を積み立てる', 'Save up what’s left')}</span></span>
@@ -2179,19 +2196,21 @@ document.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
-  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; state.homeView = 'main'; state.reportList = null; state.goalView = null; render(); scrollTo(0, 0); }
+  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; state.budgetView = 'main'; state.homeView = 'main'; state.reportList = null; state.goalView = null; render(); scrollTo(0, 0); }
   else if (a === 'goal-open') { state.goalScroll = scrollY; state.goalView = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'goal-edit') { const c = catById(state.goalView); if (c) openCategorySheet(c); }
   else if (a === 'goal-close') { state.goalView = null; render(); scrollTo(0, state.goalScroll); }
   else if (a === 'open-insights') { state.goalView = null; state.tab = 'report'; state.reportMonth = monthOf(new Date()); state.reportCat = null; state.reportList = null; render(); scrollTo(0, 0); }
   else if (a === 'cat-records') { state.reportScroll = scrollY; state.reportList = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'report-list-close') { state.reportList = null; render(); scrollTo(0, state.reportScroll); }
-  else if (a === 'open-budget') { state.tab = 'settings'; state.settingsView = 'budget'; render(); scrollTo(0, 0); }
+  else if (a === 'open-budget') { state.tab = 'recurring'; state.budgetView = 'main'; render(); scrollTo(0, 0); }
+  else if (a === 'plan-month') { state.budgetView = 'month'; state.budgetMonth = monthOf(new Date()); render(); scrollTo(0, 0); }
+  else if (a === 'plan-back') { state.budgetView = 'main'; render(); scrollTo(0, 0); }
   else if (a === 'home-view') { state.homeView = el.dataset.view; if (el.dataset.view === 'records') { state.recQuery = ''; state.recMonth = monthOf(new Date()); } render(); scrollTo(0, 0); }
   else if (a === 'rec-month') { state.recMonth = addMonths(state.recMonth, Number(el.dataset.step)); $('#rec-body').innerHTML = recordsBody(); }
   else if (a === 'install-hint-close') { state.settings.installHintClosed = true; await saveSettings(); render(); }
   else if (a === 'settings-view') {
-    state.settingsView = el.dataset.view; state.settingsFrom = el.dataset.from ?? 'main';
+    state.settingsView = el.dataset.view;
     if (el.dataset.view === 'month') state.budgetMonth = monthOf(new Date());
     render(); scrollTo(0, 0);
   }
@@ -2406,7 +2425,7 @@ function backStep() {
   if (state.goalView) return () => { state.goalView = null; return state.goalScroll; };
   if (state.tab === 'today' && state.homeView === 'records') return () => { state.homeView = 'main'; };
   if (state.tab === 'report' && state.reportList) return () => { state.reportList = null; return state.reportScroll; };
-  if (state.tab === 'settings' && state.settingsView === 'month' && state.settingsFrom === 'budget') return () => { state.settingsView = 'budget'; state.settingsFrom = 'main'; };
+  if (state.tab === 'recurring' && state.budgetView === 'month') return () => { state.budgetView = 'main'; };
   if (state.tab === 'settings' && state.settingsView !== 'main') return () => { state.settingsView = 'main'; };
   return null;
 }
@@ -2419,7 +2438,7 @@ function backStep() {
   // The screen being returned to waits underneath, a little to the left and dimmed, as on iOS.
   const startEdge = () => {
     mode = 'edge';
-    const saved = { homeView: state.homeView, settingsView: state.settingsView, settingsFrom: state.settingsFrom, reportList: state.reportList, goalView: state.goalView };
+    const saved = { homeView: state.homeView, settingsView: state.settingsView, budgetView: state.budgetView, reportList: state.reportList, goalView: state.goalView };
     step(); const html = viewFor(); Object.assign(state, saved);
     peek = document.createElement('div');
     peek.className = 'peek'; peek.setAttribute('aria-hidden', 'true');
@@ -2535,6 +2554,14 @@ document.addEventListener('change', async (ev) => {
     ev.target.value = v > 0 ? num(v) : ''; csheet[cf] = ev.target.value;
   }
   const id = ev.target.dataset?.budget;
+  if (id === '__income') {
+    const v = Number(ev.target.value.replace(/[^0-9]/g, ''));
+    if (v > 0) state.budget.income = v; else delete state.budget.income;
+    ev.target.value = v > 0 ? num(v) : '';
+    await saveBudget();
+    refreshPlan();
+    return;
+  }
   if (id === '__simple' && !ev.target.dataset.month) {
     const v = Number(ev.target.value.replace(/[^0-9]/g, ''));
     if (v > 0) state.budget.simple = v; else delete state.budget.simple;
@@ -2542,6 +2569,7 @@ document.addEventListener('change', async (ev) => {
     state.budget.startMonth ??= monthOf(new Date());
     await saveBudget();
     const el = $('#budget-summary'); if (el) el.innerHTML = budgetSummary(null);
+    refreshPlan();
     return;
   }
   if (id) {
@@ -2573,6 +2601,7 @@ document.addEventListener('change', async (ev) => {
     await saveBudget();
     // Update only the total: re-rendering would steal focus from the next field being typed in.
     const el = $('#budget-summary'); if (el) el.innerHTML = budgetSummary(month || null);
+    if (!month) refreshPlan();
   }
 });
 
@@ -2659,11 +2688,11 @@ function welcomeMarkup() {
   return `${head}
     <div class="wl-body">
       <h1>${L('家賃やサブスクは？', 'Rent or subscriptions?')}</h1>
-      <p>${L('「定期」に登録しておくと、支払日に自動で記録されます。サブスクは更新の数日前にホームでお知らせするので、続けるか見直すきっかけになります。', 'Add them in Recurring and they’re recorded on the day they’re paid. Home reminds you a few days before a subscription renews — a good moment to ask if it’s worth keeping.')}</p>
+      <p>${L('「予算」タブに登録しておくと、支払日に自動で記録されます。サブスクは、更新の前にホームでお知らせすることもできます。続けるか見直すきっかけになります。', 'Add them in the Budget tab and they’re recorded on the day they’re paid. Home can also remind you before a subscription renews — a good moment to ask if it’s worth keeping.')}</p>
       <p class="note">${L('使い方は、いつでも設定の「使い方」で見られます。', 'You can always find “How it works” in Settings.')}</p>
     </div>
     <div class="wl-foot">
-      <button class="btn primary block" data-action="wl-recurring">${L('定期に登録する', 'Add in Recurring')}</button>
+      <button class="btn primary block" data-action="wl-recurring">${L('定期に登録する', 'Add in Budget')}</button>
       <button class="text-btn wl-later" data-action="wl-done">${L('あとで（記録をはじめる）', 'Later — start recording')}</button>
     </div>`;
 }
