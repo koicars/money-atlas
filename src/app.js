@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.28.7';
+const VERSION = '0.28.8';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -1182,7 +1182,7 @@ function viewRecurring() {
     <section class="group pad">
       <div class="hero-label">${L('毎月の固定費とサブスク', 'Bills and subscriptions per month')}</div>
       <div class="hero-amount" style="font-size:36px"><span class="yen">¥</span>${num(fixed + subs)}</div>
-      ${savings ? `<div class="hero-all">${L('先取り貯蓄も含めた合計', 'Everything, savings included')}<b><span class="yen">¥</span>${num(fixed + subs + savings)}</b></div>` : ''}
+      ${savings ? `<div class="hero-all">${L('ぜんぶで', 'All together')}<b><span class="yen">¥</span>${num(fixed + subs + savings)}</b></div>` : ''}
       <div class="legend">
         <span>${KIND_LABEL.fixed}<b>${yen(fixed)}</b></span><span>${KIND_LABEL.subscription}<b>${yen(subs)}</b></span><span>${KIND_LABEL.savings}<b>${yen(savings)}</b></span>
       </div>
