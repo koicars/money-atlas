@@ -290,6 +290,10 @@ a { color: var(--brand-ink); }
 .seg button.tag-need[aria-pressed="true"] .tdot { background: var(--ink-soft); }
 
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 2px; scrollbar-width: none; }
+.hero-all { display: flex; align-items: baseline; gap: 8px; margin: -4px 0 12px; font-size: 13px; color: var(--ink-soft); }   /* the total of everything, at half the size of the hero */
+.hero-all b { font-family: var(--font-num); font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.hero-all .yen { font-size: 11px; font-weight: 500; color: var(--brand-ink); margin-right: 1px; }
+.chips.r-cats { flex-wrap: wrap; overflow: visible; }   /* the payment form shows every category, no sideways scroll */
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   flex-shrink: 0; min-height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid transparent;
