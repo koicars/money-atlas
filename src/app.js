@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.29.0';
+const VERSION = '0.29.1';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -1195,14 +1195,23 @@ function viewRecurring() {
     }).join('')}${add}</section>${elsewhere ? `<p class="note">${L('薄い金額は、ふだんの出費や積み立ての予算から払う分です。そちらで数えるので、この合計には入れていません。', 'Amounts in grey are paid from an everyday or fund budget, so they’re counted there, not in this total.')}</p>` : ''}`;
   };
 
+  // Pay and plan first, then bills (the biggest fixed part), then the budgets you set and change most
+  // (everyday, funds, one month), then subscriptions and savings; the subscription details come last.
   return `
     <div class="topbar"></div>
     <h1 class="large-title">${L('予算', 'Budget')}</h1>
     ${planCard()}
     ${state.recurring.length ? '' : `<p class="note" style="padding:12px 4px 0">${L('家賃、保険、サブスクなどを登録すると、支払日に自動で記録されます。', 'Add rent, insurance, subscriptions and so on, and they’re recorded automatically on the day they’re paid.')}</p>`}
-    ${ideas.length ? `<div class="section-head"><span>${L('履歴から見つけました', 'Found in your records')}</span></div><section class="group">${ideaRows}</section>` : ''}
-    ${section('fixed')}${section('subscription')}
+    ${section('fixed')}
+    ${planEveryday()}
+    ${planFunds()}
+    <section class="group" style="margin-top:20px">
+      <button class="row plain" data-action="plan-month"><span class="main"><span class="title">${L('特定の月だけ変える', 'Change one month')}</span></span><span class="chev" aria-hidden="true">${ICON.right}</span></button>
+    </section>
+    ${section('subscription')}
     ${subsYear ? `<p class="note">${L('サブスク費を一年に換算すると', 'Subscriptions over a year:')} <b style="color:var(--ink)">${yen(subsYear)}</b>${paused ? L(`。休止中のサブスクで <b class="goal-ink">年換算 ${yen(paused)}</b> 浮いています`, `. Paused subscriptions save you <b class="goal-ink">${yen(paused)} a year</b>`) : ''}</p>` : ''}
+    ${section('savings')}
+    ${ideas.length ? `<div class="section-head"><span>${L('履歴から見つけました', 'Found in your records')}</span></div><section class="group">${ideaRows}</section>` : ''}
     ${(() => {
       const subsList = active.filter((r) => r.kind === 'subscription').map((r) => ({ r, year: monthly(r) * 12 })).sort((a, b) => b.year - a.year);
       if (subsList.length < 2) return '';
@@ -1214,12 +1223,6 @@ function viewRecurring() {
           <span class="share-bar" aria-hidden="true"><span class="${r.tag === 'grow' ? 'grow' : r.tag === 'waste' ? 'over' : ''}" style="width:${((year / max) * 100).toFixed(1)}%"></span></span>
         </button>`).join('')}</section>`;
     })()}
-    ${section('savings')}
-    ${planFunds()}
-    ${planEveryday()}
-    <section class="group" style="margin-top:20px">
-      <button class="row plain" data-action="plan-month"><span class="main"><span class="title">${L('特定の月だけ変える', 'Change one month')}</span></span><span class="chev" aria-hidden="true">${ICON.right}</span></button>
-    </section>
 `;
 }
 let recurringIdeas = [];
