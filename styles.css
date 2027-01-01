@@ -314,6 +314,17 @@ a { color: var(--brand-ink); }
 .plan-left { border-top: 1px solid var(--hairline); margin-top: 5px; padding-top: 10px; }
 .plan-left b { color: var(--brand-ink); }
 .plan-left.over b, .plan-left.over .plan-name { color: var(--over); }
+button.plan-key { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; padding-bottom: 5px; -webkit-tap-highlight-color: transparent; }
+button.plan-key.plan-left { border-top: 1px solid var(--hairline); }
+button.plan-key:active { opacity: .6; }
+button.plan-key .chev { display: flex; margin-left: -4px; color: var(--ink-faint); }
+button.plan-key .chev svg { width: 16px; height: 16px; }
+.plan-left.done b { color: var(--brand-ink); display: flex; }
+.plan-left.done .plan-dot { visibility: hidden; }
+.plan-change { margin-left: auto; padding-left: 8px; white-space: nowrap; font-family: var(--font-num); font-size: 13.5px; color: var(--ink-soft); }
+.plan-change b { font-size: 15px; font-weight: 600; color: var(--ink); }
+.plan-target:disabled { opacity: .45; }
+.over-ink { color: var(--over); }
 .plan-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
 .section-head .plan-sum { font-family: var(--font-num); }
 .amount.faint-amt { color: var(--ink-faint); }

@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.29.1';
+const VERSION = '0.30.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -880,7 +880,9 @@ function planBody() {
   const bar = `<div class="plan-bar" aria-hidden="true">${p.out ? `<i class="out" style="width:${w(p.out)}"></i>` : ''}${p.future ? `<i class="future" style="width:${w(p.future)}"></i>` : ''}${p.spend ? `<i class="spend" style="width:${w(p.spend)}"></i>` : ''}${over ? `<span class="plan-over-zone" style="left:${w(p.income)}"></span>` : ''}</div>`;
   const last = over
     ? key('over', L('手取りをオーバー', 'Over your take-home pay'), L('どこかを減らすと収まります', 'Trim something to make it fit'), -p.left, ' plan-left over')
-    : key('rest', L('まだ割り当てていない', 'Not planned yet'), L('先取り貯蓄・積み立て・ふだんに回せます', 'Put it toward savings, a fund or everyday'), p.left, ' plan-left');
+    : p.left === 0
+      ? `<div class="plan-key plan-left done"><i class="plan-dot rest" aria-hidden="true"></i><span class="plan-name">${L('ぜんぶ割り当てました', 'All planned')}<small>${L('手取りをちょうど使い切る計画です', 'Every yen of your pay has a job')}</small></span><b class="plan-check"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></b></div>`
+      : `<button class="plan-key plan-left" data-action="plan-open"><i class="plan-dot rest" aria-hidden="true"></i><span class="plan-name">${L('まだ割り当てていない', 'Not planned yet')}<small>${L('押して、行き先を決める', 'Tap to choose where it goes')}</small></span><b>${yen(p.left)}</b><span class="chev" aria-hidden="true">${ICON.right}</span></button>`;
   return bar + keys + last;
 }
 
@@ -1330,7 +1332,7 @@ function dismissSheet() {
   closeSheet();
   if (!draft) return;
   toast(L('入力を閉じました', 'Closed without saving'), { label: L('元に戻す', 'Undo'), run: () => {
-    if (sheet || rsheet || csheet || ysheet) return; // another sheet is open now
+    if (sheet || rsheet || csheet || ysheet || psheet) return; // another sheet is open now
     sheet = draft.entry ?? null; rsheet = draft.recurring ?? null;
     $('#sheet').innerHTML = sheet ? sheetMarkup() : recurringMarkup();
     openedAs = was;
@@ -1340,9 +1342,9 @@ function dismissSheet() {
 }
 
 function closeSheet() {
-  sheet = null; rsheet = null; csheet = null; ysheet = null; openedAs = null;
+  sheet = null; rsheet = null; csheet = null; ysheet = null; psheet = null; openedAs = null;
   $('#sheet').classList.remove('open'); $('#backdrop').classList.remove('open');
-  setTimeout(() => { if (!sheet && !rsheet && !csheet && !ysheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
+  setTimeout(() => { if (!sheet && !rsheet && !csheet && !ysheet && !psheet) { $('#sheet').hidden = true; $('#backdrop').hidden = true; } }, 280);
 }
 
 // Suggestions taken out by the user (the one-tap row and the メモ chips). Records are untouched.
@@ -1703,7 +1705,7 @@ async function quickAdd(i) {
 // ---------- year review sheet ----------
 let ysheet = null;
 function openYearReview(year) {
-  sheet = null; rsheet = null; csheet = null; ysheet = { year };
+  sheet = null; rsheet = null; csheet = null; psheet = null; ysheet = { year };
   $('#sheet').innerHTML = yearMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
@@ -1752,6 +1754,112 @@ function yearMarkup() {
     </div>`;
 }
 
+// ---------- plan the rest: put what's left of the pay toward savings, a fund or everyday ----------
+let psheet = null; // { amountText }
+
+/** Where the rest of the pay can go: monthly savings transfers, funds (goals included), and everyday spending. */
+function planTargets() {
+  const live = state.categories.filter((c) => !c.archived);
+  const savings = state.recurring.filter((r) => r.active && r.kind === 'savings' && r.cycle !== 'yearly')
+    .map((r) => ({ key: `r:${r.id}`, icon: 'piggy', name: r.name, sub: L('毎月の先取り貯蓄', 'Monthly savings'), now: r.amount }));
+  const funds = live.filter((c) => c.kind === 'sinking')
+    .map((c) => ({ key: `c:${c.id}`, cat: c.id, name: goalName(c), sub: c.goal ? L('目標', 'Goal') : L('積み立て', 'Fund'), now: state.budget.standard[c.id] ?? 0 }));
+  const spend = budgetBy() === 'total'
+    ? [{ key: 'simple', name: L('ふだんの出費', 'Everyday spending'), sub: L('まとめた金額', 'One amount'), now: state.budget.simple ?? 0 }]
+    : live.filter((c) => c.kind === 'variable').map((c) => ({ key: `c:${c.id}`, cat: c.id, name: cname(c), now: state.budget.standard[c.id] ?? 0 }));
+  return { future: [...savings, ...funds], spend };
+}
+
+const planAmount = () => Number((psheet?.amountText ?? '').replace(/[^0-9]/g, ''));
+
+function openPlanSheet() {
+  const left = planTotals().left;
+  if (left <= 0) return;
+  sheet = null; rsheet = null; csheet = null; ysheet = null; psheet = { amountText: num(left) };
+  $('#sheet').innerHTML = planMarkup();
+  $('#sheet').hidden = false; $('#backdrop').hidden = false;
+  requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
+}
+
+/** The rows: each shows what it is now and what it becomes, so one tap is a known change. */
+function planTargetRows() {
+  const amt = planAmount(), t = planTargets();
+  const row = (x) => `<button class="row plain plan-target" data-action="plan-put" data-key="${esc(x.key)}"${amt > 0 ? '' : ' disabled'}>
+      ${x.cat ? ico(x.cat) : `<span class="cat-icon" aria-hidden="true">${iconSvg(x.icon, 17)}</span>`}
+      <span class="main stack"><span class="title">${esc(x.name)}</span>${x.sub ? `<span class="sub">${x.sub}</span>` : ''}</span>
+      <span class="plan-change">${yen(x.now)} → <b>${yen(x.now + amt)}</b></span>
+    </button>`;
+  return `<div class="section-head"><span><i class="plan-dot future" aria-hidden="true"></i>${L('未来へ', 'For the future')}</span></div>
+    <section class="group">${t.future.map(row).join('')}
+      <button class="row plain add-row" data-action="plan-new-savings"${amt > 0 ? '' : ' disabled'}><span class="main"><span class="title">${L('＋ 新しい先取り貯蓄にする', '＋ Start a new monthly saving')}</span></span></button>
+    </section>
+    <div class="section-head"><span><i class="plan-dot spend" aria-hidden="true"></i>${L('使う', 'To spend')}</span></div>
+    <section class="group">${t.spend.map(row).join('')}</section>`;
+}
+
+/** What the amount typed leaves unplanned, or how far it would take the plan over the pay. */
+function planLeftNote() {
+  const rest = planTotals().left - planAmount();
+  return rest > 0 ? L(`あと ${yen(rest)} が未割り当てで残ります。`, `${yen(rest)} will still be unplanned.`)
+    : rest === 0 ? L('これで手取りをぜんぶ割り当てます。', 'This plans all of your pay.')
+      : `<span class="over-ink">${L(`手取りを ${yen(-rest)} オーバーします。`, `This goes ${yen(-rest)} over your pay.`)}</span>`;
+}
+
+function planMarkup() {
+  return `
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-bar">
+      <button class="close-btn left" data-action="close" aria-label="${L('閉じる', 'Close')}">${ICON.close}</button>
+      <span class="sheet-title" id="sheet-title">${L('残りを割り当てる', 'Plan the rest')}</span>
+      <span class="right"></span>
+    </div>
+    <div class="sheet-body" style="padding-bottom:calc(var(--safe-b) + 20px)">
+      <section class="group pad">
+        <label class="hero-label" for="p-amount">${L('割り当てる金額', 'Amount to plan')}</label>
+        <div class="plan-pay"><span class="yen">¥</span><input id="p-amount" class="plan-input" inputmode="numeric" data-pfield="amount" value="${esc(psheet.amountText)}" autocomplete="off" aria-describedby="p-left">${ICON.pencil}</div>
+        <p class="plan-hint" id="p-left">${planLeftNote()}</p>
+      </section>
+      <div id="p-rows">${planTargetRows()}</div>
+      <p class="note">${L('押したところに、毎月の金額として足します。先取り貯蓄は毎月記録される金額が、予算はいつもの金額が変わります。', 'Tap where it should go. It’s added every month: to a saving’s monthly transfer, or to a usual budget.')}</p>
+    </div>`;
+}
+
+/** Put the amount where it was tapped, then offer to take it back. */
+async function planPut(key) {
+  const amt = planAmount();
+  if (!(amt > 0)) return;
+  const month = monthOf(new Date());
+  let undo, name;
+  if (key.startsWith('r:')) {
+    const r = state.recurring.find((x) => x.id === key.slice(2));
+    if (!r) return;
+    const before = r.amount;
+    r.amount = before + amt; name = r.name;
+    await db.put('recurring', r);
+    undo = async () => { r.amount = before; await db.put('recurring', r); };
+  } else {
+    const id = key === 'simple' ? null : key.slice(2);
+    const cat = id && catById(id);
+    const had = id ? state.budget.standard[id] : state.budget.simple;
+    const hadStart = state.budget.startMonth, hadFrom = cat?.fundFrom;
+    if (id) state.budget.standard[id] = (had ?? 0) + amt; else state.budget.simple = (had ?? 0) + amt;
+    state.budget.startMonth ??= month;
+    // A fund that had no amount starts counting now, as when an amount is typed on the budget page.
+    if (cat?.kind === 'sinking' && !cat.fundFrom && !(had > 0)) { cat.fundFrom = month; await db.put('categories', cat); }
+    name = id ? (cat?.kind === 'sinking' ? goalName(cat) : cname(cat)) : L('ふだんの出費', 'Everyday spending');
+    await saveBudget();
+    undo = async () => {
+      const put = (v) => { if (id) { if (v === undefined) delete state.budget.standard[id]; else state.budget.standard[id] = v; } else if (v === undefined) delete state.budget.simple; else state.budget.simple = v; };
+      put(had);
+      if (hadStart === undefined) delete state.budget.startMonth;
+      if (cat && cat.fundFrom !== hadFrom) { if (hadFrom === undefined) delete cat.fundFrom; else cat.fundFrom = hadFrom; await db.put('categories', cat); }
+      await saveBudget();
+    };
+  }
+  closeSheet(); render();
+  toast(L(`${name}に ${yen(amt)} 足しました`, `Added ${yen(amt)} to ${name}`), { label: L('元に戻す', 'Undo'), run: async () => { await undo(); render(); } });
+}
+
 // ---------- recurring sheet ----------
 let rsheet = null; // a draft recurring item being edited, plus { isNew, originalCategory }
 
@@ -1760,6 +1868,7 @@ function openRecurringSheet(item, draft = null) {
     name: '', amount: 0, cycle: 'monthly', nextDate: today(), categoryId: 'subscriptions',
     tag: 'need', kind: 'subscription', remindDaysBefore: null, active: true, ...draft,
   };
+  psheet = null; ysheet = null;
   rsheet = { ...base, amountText: base.amount ? String(base.amount) : '', isNew: !item };
   rsheet.id ??= 'rc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   if (draft && !draft.keepCategory && catById(draft.categoryId)?.kind !== 'fixed' && draft.months) rsheet.categoryId = 'subscriptions';
@@ -2207,6 +2316,9 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'cat-records') { state.reportScroll = scrollY; state.reportList = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'report-list-close') { state.reportList = null; render(); scrollTo(0, state.reportScroll); }
   else if (a === 'open-budget') { state.tab = 'recurring'; state.budgetView = 'main'; render(); scrollTo(0, 0); }
+  else if (a === 'plan-open') openPlanSheet();
+  else if (a === 'plan-put') once(() => planPut(el.dataset.key));
+  else if (a === 'plan-new-savings') { const amount = planAmount(); if (amount > 0) openRecurringSheet(null, { kind: 'savings', amount, categoryId: null, tag: 'need' }); }
   else if (a === 'plan-month') { state.budgetView = 'month'; state.budgetMonth = monthOf(new Date()); render(); scrollTo(0, 0); }
   else if (a === 'plan-back') { state.budgetView = 'main'; render(); scrollTo(0, 0); }
   else if (a === 'home-view') { state.homeView = el.dataset.view; if (el.dataset.view === 'records') { state.recQuery = ''; state.recMonth = monthOf(new Date()); } render(); scrollTo(0, 0); }
@@ -2519,6 +2631,12 @@ function backStep() {
 })();
 
 document.addEventListener('input', (ev) => {
+  if (psheet && ev.target.dataset?.pfield === 'amount') {
+    const v = Number(ev.target.value.replace(/[^0-9]/g, ''));
+    psheet.amountText = v > 0 ? num(v) : '';
+    $('#p-rows').innerHTML = planTargetRows(); $('#p-left').innerHTML = planLeftNote();
+    return;
+  }
   if (ev.target.dataset?.recQuery !== undefined) {
     // Only the results change, so the field keeps focus and the keyboard stays up.
     state.recQuery = ev.target.value;
@@ -2630,7 +2748,7 @@ async function shrinkPhoto(file, max = 360) {
 }
 
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && (sheet || rsheet || csheet || ysheet)) { dismissSheet(); return; }
+  if (ev.key === 'Escape' && (sheet || rsheet || csheet || ysheet || psheet)) { dismissSheet(); return; }
   if (!sheet) return;
   if (ev.target.matches('input')) { if (ev.key === 'Enter' && ev.target.dataset.field === 'memo') ev.target.blur(); return; }
   const map = { '*': '×', x: '×', '/': '÷', '-': '−', '+': '+', '.': '.', '=': '=' };
@@ -2646,12 +2764,12 @@ const AWAY_MS = 3 * 60 * 1000;
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (sheet || rsheet || csheet || ysheet) return;
+  if (sheet || rsheet || csheet || ysheet || psheet) return;
   await postRecurring(); // and refresh "today": it may be past midnight
   const record = startOnRecord() && state.entries.length > 0 && hiddenAt > 0 && Date.now() - hiddenAt >= AWAY_MS;
   if (record) { state.tab = 'today'; state.settingsView = 'main'; state.homeView = 'main'; }
   render();
-  if (record && !(sheet || rsheet || csheet || ysheet)) openSheet(null);
+  if (record && !(sheet || rsheet || csheet || ysheet || psheet)) openSheet(null);
 });
 
 // ---------- first run ----------
