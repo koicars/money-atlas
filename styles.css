@@ -772,6 +772,14 @@ button.plan-key .chev svg { width: 16px; height: 16px; }
 .seg-goal { background: var(--goal-fill); }
 .money-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .money-foot .moved-note { white-space: nowrap; }
+/* Bills and subscriptions count from the 1st: the grey start of the budget bar, named under it. */
+.spend-bar i.bills { background: #8e8e93; }
+.spend-bar i.bills + i { margin-left: 2px; }
+.seg-bills { background: #8e8e93; }
+.money-foot .bills-note { white-space: nowrap; }
+.money-foot .bills-note .dot { width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.money-foot .bills-note b, .money-foot.over .bills-note b { color: var(--ink); }
+.money-foot .foot-notes { display: flex; gap: 12px; }
 .money-foot .moved-note .dot { width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
 /* the goal page */
 .goal-hero { padding: 16px; }

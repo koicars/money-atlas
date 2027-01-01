@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.31.0';
+const VERSION = '0.32.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -225,21 +225,22 @@ function viewToday() {
   // Per day is this morning's balance over the days left, so it holds steady through the day.
   const days = L(`あと${s.daysLeft}日`, `${s.daysLeft} ${s.daysLeft === 1 ? 'day' : 'days'} to go`);
   const nums = (left) => `<span class="money-nums">
-        <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(s.spent)}</span>
+        <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(s.spent + bills)}</span>
         <span class="money-k right"><span class="t-sub">${L('残り', 'Left')}</span>${left}</span>
       </span>`;
   const over = s.left < 0;
-  const used = s.budget > 0 ? Math.min(100, Math.max(0, (s.spent / s.budget) * 100)) : 0;
+  // Bills and subscriptions count from the 1st, in the budget and in Spent alike: Left and Per day don't move.
+  const bills = s.budget > 0 ? billsFor(monthOf(new Date())) : 0;
   // Once the month is over budget there is nothing left to share out, so per day is ¥0 (in red).
   const perDay = over ? 0 : Math.max(0, s.perDay);
   const allowance = s.budget > 0 ? `
     <button class="home-tile wide home-money" data-action="open-insights" aria-label="${esc(L(
-      `今月の予算 ${yen(s.budget)}。使った ${yen(s.spent)}、残り ${yen(s.left)}、1日あたり ${yen(perDay)}、${days}。今月の分析を開く`,
-      `This month’s budget ${yen(s.budget)}: spent ${yen(s.spent)}, ${yen(s.left)} left, ${yen(perDay)} per day, ${days}. Opens this month in Insights`))}">
-      <span class="t-head"><span class="t-label">${L('今月の予算', 'This month’s budget')}<span class="amt">${yenShort(s.budget)}</span></span><span class="t-sub">${days}</span></span>
+      `今月の予算 ${yen(s.budget + bills)}。使った ${yen(s.spent + bills)}（うち固定費・サブスク ${yen(bills)}）、残り ${yen(s.left)}、1日あたり ${yen(perDay)}、${days}。今月の分析を開く`,
+      `This month’s budget ${yen(s.budget + bills)}: spent ${yen(s.spent + bills)} (bills and subscriptions ${yen(bills)}), ${yen(s.left)} left, ${yen(perDay)} per day, ${days}. Opens this month in Insights`))}">
+      <span class="t-head"><span class="t-label">${L('今月の予算', 'This month’s budget')}<span class="amt">${yenShort(s.budget + bills)}</span></span><span class="t-sub">${days}</span></span>
       ${nums(bigYen(s.left))}
-      <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i>${!over && s.moved > 0 ? `<i class="moved" style="width:${Math.min(100 - used, (s.moved / s.budget) * 100).toFixed(1)}%"></i>` : ''}</span>
-      <span class="money-foot${over ? ' over' : ''}" aria-hidden="true"><span>${L('1日あたり', 'Per day')} <b>${yen(perDay)}</b></span>${s.moved > 0 ? `<span class="moved-note"><i class="dot seg-goal"></i>${L('我慢して貯めた', 'Skipped')} <b>${yen(s.moved)}</b></span>` : ''}</span>
+      ${budgetBar(bills, s.budget, s.spent, s.moved)}
+      <span class="money-foot${over ? ' over' : ''}" aria-hidden="true"><span>${L('1日あたり', 'Per day')} <b>${yen(perDay)}</b></span><span class="foot-notes">${billsNote(bills)}${s.moved > 0 ? `<span class="moved-note"><i class="dot seg-goal"></i>${L('我慢して貯めた', 'Skipped')} <b>${yen(s.moved)}</b></span>` : ''}</span></span>
     </button>`
     : `
     <button class="home-tile wide home-money" data-action="open-budget">
@@ -505,6 +506,31 @@ function catSlots() {
   return slots;
 }
 
+/** A month's bills and subscriptions (fixed-cost categories), counted from the 1st: what is already recorded,
+ *  plus, in this month, recurring payments whose day has not come yet. The budget box adds this to both the
+ *  budget and Spent, so Left and Per day stay about everyday spending. Funds and savings stay out. */
+function billsFor(m) {
+  const fixed = new Set(state.categories.filter((c) => c.kind === 'fixed').map((c) => c.id));
+  const recorded = state.entries.reduce((sum, e) => sum + (fixed.has(e.categoryId) && e.date.startsWith(m) ? e.amount : 0), 0);
+  if (m !== monthOf(new Date())) return recorded;
+  // A payment is recorded on its day and its next date moves on, so a next date still in this month is still to come.
+  const coming = state.recurring.filter((r) => r.active && r.kind !== 'savings' && fixed.has(r.categoryId) && r.nextDate?.startsWith(m)).reduce((sum, r) => sum + r.amount, 0);
+  return recorded + coming;
+}
+
+/** The budget box's bar: bills first in grey, then everyday spending (red once over), then skips. */
+function budgetBar(bills, everyday, spent, moved) {
+  const total = bills + everyday;
+  if (!(total > 0)) return '<span class="spend-bar" aria-hidden="true"></span>';
+  const w = (n) => `${Math.max(0, (n / total) * 100).toFixed(1)}%`;
+  const over = spent + moved > everyday;
+  const room = Math.max(0, total - bills);
+  return `<span class="spend-bar${over ? ' over' : ''}" aria-hidden="true">${bills > 0 ? `<i class="bills" style="width:${w(bills)}"></i>` : ''}<i style="width:${over ? w(room) : w(Math.min(spent, everyday))}"></i>${!over && moved > 0 ? `<i class="moved" style="width:${w(Math.min(moved, everyday - spent))}"></i>` : ''}</span>`;
+}
+
+/** The note under the bar that says what the grey part is. */
+const billsNote = (bills) => (bills > 0 ? `<span class="bills-note"><i class="dot seg-bills"></i>${L('固定費・サブスク', 'Bills & subs')} <b>${yen(bills)}</b></span>` : '');
+
 /** The month's everyday spending against its budget: the same numbers as Home's box, for any month. */
 function reportSummary(m) {
   const ids = everydayIds();
@@ -522,7 +548,8 @@ function reportSummary(m) {
   const moved = everydaySkips(m);
   const left = budget - spent - moved;
   const over = left < 0;
-  const used = Math.min(100, Math.max(0, (spent / budget) * 100));
+  // As on Home: bills and subscriptions count from the 1st, in the budget and in Spent, so Left is about everyday.
+  const bills = billsFor(m);
   let foot;
   if (isNow) {
     const s = todaySummary({ budget: state.budget, categories: state.categories, entries: state.entries, skips: state.skips, today: today() });
@@ -536,14 +563,14 @@ function reportSummary(m) {
       : `<span>${L(`予算より <b>${yen(left)}</b> 少なく済みました`, `Came in <b>${yen(left)}</b> under budget`)}</span>`;
   }
   return `<section class="home-tile wide report-sum">
-      <span class="t-head"><span class="t-label">${L('ふだんの出費の予算', 'Everyday budget')}<span class="amt">${yenShort(budget)}</span></span>${isNow ? `<span class="t-sub">${L(`あと${daysInMonth(m) - Number(today().slice(8, 10)) + 1}日`, `${daysInMonth(m) - Number(today().slice(8, 10)) + 1} days to go`)}</span>` : ''}</span>
+      <span class="t-head"><span class="t-label">${L('予算', 'Budget')}<span class="amt">${yenShort(budget + bills)}</span></span>${isNow ? `<span class="t-sub">${L(`あと${daysInMonth(m) - Number(today().slice(8, 10)) + 1}日`, `${daysInMonth(m) - Number(today().slice(8, 10)) + 1} days to go`)}</span>` : ''}</span>
       <span class="money-nums">
-        <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(spent)}</span>
+        <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(spent + bills)}</span>
         <span class="money-k right"><span class="t-sub${over ? ' over' : ''}">${over ? L('超過', 'Over') : L('残り', 'Left')}</span>${over ? bigYen(-left, true) : bigYen(left)}</span>
       </span>
-      <span class="spend-bar${over ? ' over' : ''}" aria-hidden="true"><i style="width:${over ? 100 : used.toFixed(1)}%"></i>${!over && moved > 0 ? `<i class="moved" style="width:${Math.min(100 - used, (moved / budget) * 100).toFixed(1)}%"></i>` : ''}</span>
+      ${budgetBar(bills, budget, spent, moved)}
       <span class="money-foot report-foot">${foot}</span>
-      ${moved > 0 ? `<span class="money-foot report-foot"><span class="moved-note"><i class="dot seg-goal"></i>${L('我慢して目標へ', 'Skipped, toward a goal')} <b>${yen(moved)}</b></span></span>` : ''}
+      ${bills > 0 || moved > 0 ? `<span class="money-foot report-foot">${billsNote(bills)}${moved > 0 ? `<span class="moved-note"><i class="dot seg-goal"></i>${L('我慢して目標へ', 'Skipped, toward a goal')} <b>${yen(moved)}</b></span>` : ''}</span>` : ''}
     </section>`;
 }
 
