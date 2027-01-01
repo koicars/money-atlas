@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.30.0';
+const VERSION = '0.31.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -879,7 +879,7 @@ function planBody() {
   const w = (n) => `${((n / scale) * 100).toFixed(2)}%`;
   const bar = `<div class="plan-bar" aria-hidden="true">${p.out ? `<i class="out" style="width:${w(p.out)}"></i>` : ''}${p.future ? `<i class="future" style="width:${w(p.future)}"></i>` : ''}${p.spend ? `<i class="spend" style="width:${w(p.spend)}"></i>` : ''}${over ? `<span class="plan-over-zone" style="left:${w(p.income)}"></span>` : ''}</div>`;
   const last = over
-    ? key('over', L('手取りをオーバー', 'Over your take-home pay'), L('どこかを減らすと収まります', 'Trim something to make it fit'), -p.left, ' plan-left over')
+    ? `<button class="plan-key plan-left over" data-action="plan-open" data-mode="over"><i class="plan-dot over" aria-hidden="true"></i><span class="plan-name">${L('手取りをオーバー', 'Over your take-home pay')}<small>${L('押して、減らすところを選ぶ', 'Tap to choose what to trim')}</small></span><b>${yen(-p.left)}</b><span class="chev" aria-hidden="true">${ICON.right}</span></button>`
     : p.left === 0
       ? `<div class="plan-key plan-left done"><i class="plan-dot rest" aria-hidden="true"></i><span class="plan-name">${L('ぜんぶ割り当てました', 'All planned')}<small>${L('手取りをちょうど使い切る計画です', 'Every yen of your pay has a job')}</small></span><b class="plan-check"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></b></div>`
       : `<button class="plan-key plan-left" data-action="plan-open"><i class="plan-dot rest" aria-hidden="true"></i><span class="plan-name">${L('まだ割り当てていない', 'Not planned yet')}<small>${L('押して、行き先を決める', 'Tap to choose where it goes')}</small></span><b>${yen(p.left)}</b><span class="chev" aria-hidden="true">${ICON.right}</span></button>`;
@@ -1755,7 +1755,7 @@ function yearMarkup() {
 }
 
 // ---------- plan the rest: put what's left of the pay toward savings, a fund or everyday ----------
-let psheet = null; // { amountText }
+let psheet = null; // { mode: 'rest' | 'over', amountText }
 
 /** Where the rest of the pay can go: monthly savings transfers, funds (goals included), and everyday spending. */
 function planTargets() {
@@ -1772,10 +1772,10 @@ function planTargets() {
 
 const planAmount = () => Number((psheet?.amountText ?? '').replace(/[^0-9]/g, ''));
 
-function openPlanSheet() {
+function openPlanSheet(mode = 'rest') {
   const left = planTotals().left;
-  if (left <= 0) return;
-  sheet = null; rsheet = null; csheet = null; ysheet = null; psheet = { amountText: num(left) };
+  if (mode === 'rest' ? left <= 0 : left >= 0) return;
+  sheet = null; rsheet = null; csheet = null; ysheet = null; psheet = { mode, amountText: num(Math.abs(left)) };
   $('#sheet').innerHTML = planMarkup();
   $('#sheet').hidden = false; $('#backdrop').hidden = false;
   requestAnimationFrame(() => { $('#sheet').classList.add('open'); $('#backdrop').classList.add('open'); });
@@ -1806,6 +1806,7 @@ function planLeftNote() {
 }
 
 function planMarkup() {
+  if (psheet.mode === 'over') return trimMarkup();
   return `
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-bar">
@@ -1822,6 +1823,108 @@ function planMarkup() {
       <div id="p-rows">${planTargetRows()}</div>
       <p class="note">${L('押したところに、毎月の金額として足します。先取り貯蓄は毎月記録される金額が、予算はいつもの金額が変わります。', 'Tap where it should go. It’s added every month: to a saving’s monthly transfer, or to a usual budget.')}</p>
     </div>`;
+}
+
+/** What can be trimmed when the plan is over the pay: everyday budgets, subscriptions counted in Goes out, then funds and savings.
+ *  Bills are left out: rent is not trimmed with a tap. */
+function trimTargets() {
+  const live = state.categories.filter((c) => !c.archived);
+  const byAmount = (a, b) => b.now - a.now;
+  const spend = budgetBy() === 'total'
+    ? (state.budget.simple > 0 ? [{ key: 'simple', name: L('ふだんの出費', 'Everyday spending'), sub: L('まとめた金額', 'One amount'), now: state.budget.simple }] : [])
+    : live.filter((c) => c.kind === 'variable' && state.budget.standard[c.id] > 0).map((c) => ({ key: `c:${c.id}`, cat: c.id, name: cname(c), now: state.budget.standard[c.id] })).sort(byAmount);
+  // Only subscriptions counted in Goes out: pausing one paid from an everyday budget would not change the plan.
+  const subs = state.recurring.filter((r) => r.active && r.kind === 'subscription' && catById(r.categoryId)?.kind === 'fixed')
+    .map((r) => ({ key: `p:${r.id}`, icon: 'repeat', name: r.name, waste: r.tag === 'waste', now: monthly(r), pause: true }))
+    .sort((a, b) => (a.waste === b.waste ? b.now - a.now : a.waste ? -1 : 1));
+  const future = [
+    ...live.filter((c) => c.kind === 'sinking' && state.budget.standard[c.id] > 0).map((c) => ({ key: `c:${c.id}`, cat: c.id, name: goalName(c), sub: c.goal ? L('目標', 'Goal') : L('積み立て', 'Fund'), now: state.budget.standard[c.id] })),
+    ...state.recurring.filter((r) => r.active && r.kind === 'savings' && r.cycle !== 'yearly' && r.amount > 0).map((r) => ({ key: `r:${r.id}`, icon: 'piggy', name: r.name, sub: L('毎月の先取り貯蓄', 'Monthly savings'), now: r.amount })),
+  ].sort(byAmount);
+  return { spend, subs, future };
+}
+
+function trimRows() {
+  const amt = planAmount(), t = trimTargets();
+  const paused = L('休止', 'Paused');
+  const row = (x) => {
+    // A saving trimmed to nothing is paused, not kept at ¥0; a subscription is paused whole.
+    const whole = x.pause || (x.key.startsWith('r:') && amt >= x.now);
+    const after = `<b>${whole ? paused : yen(Math.max(0, x.now - amt))}</b>`;
+    const sub = x.pause ? `${x.waste ? '<span class="tag-waste">WASTE</span> · ' : ''}${L('解約するなら', 'Only if you cancel it')}` : x.sub;
+    return `<button class="row plain plan-target" data-action="plan-trim" data-key="${esc(x.key)}"${amt > 0 || x.pause ? '' : ' disabled'}>
+      ${x.cat ? ico(x.cat) : `<span class="cat-icon" aria-hidden="true">${iconSvg(x.icon, 17)}</span>`}
+      <span class="main stack"><span class="title">${esc(x.name)}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>
+      <span class="plan-change">${yen(x.now)} → ${after}</span>
+    </button>`;
+  };
+  const group = (dot, head, list) => (list.length ? `<div class="section-head"><span><i class="plan-dot ${dot}" aria-hidden="true"></i>${head}</span></div><section class="group">${list.map(row).join('')}</section>` : '');
+  const all = group('spend', L('ふだんの予算を下げる', 'Lower an everyday budget'), t.spend)
+    + group('out', L('サブスクを休止する', 'Pause a subscription'), t.subs)
+    + group('future', L('未来へ回す分を減らす', 'Put less toward the future'), t.future);
+  return all || `<p class="note">${L('ここで減らせるものがありません。固定費は、その支払いを開いて変えてください。', 'Nothing here can be trimmed. To change a bill, open the payment itself.')}</p>`;
+}
+
+/** After trimming the typed amount: still over, a fit, or room left. */
+function trimLeftNote() {
+  const rest = -planTotals().left - planAmount();
+  return rest > 0 ? `<span class="over-ink">${L(`まだ ${yen(rest)} オーバーします。`, `Still ${yen(rest)} over.`)}</span>`
+    : rest === 0 ? L('これで手取りに収まります。', 'This makes it fit.')
+      : L(`収まって、${yen(-rest)} が未割り当てで残ります。`, `It fits, with ${yen(-rest)} left to plan.`);
+}
+
+function trimMarkup() {
+  return `
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-bar">
+      <button class="close-btn left" data-action="close" aria-label="${L('閉じる', 'Close')}">${ICON.close}</button>
+      <span class="sheet-title" id="sheet-title">${L('手取りに収める', 'Make it fit')}</span>
+      <span class="right"></span>
+    </div>
+    <div class="sheet-body" style="padding-bottom:calc(var(--safe-b) + 20px)">
+      <section class="group pad">
+        <label class="hero-label" for="p-amount">${L('減らす金額', 'Amount to trim')}</label>
+        <div class="plan-pay"><span class="yen">¥</span><input id="p-amount" class="plan-input" inputmode="numeric" data-pfield="amount" value="${esc(psheet.amountText)}" autocomplete="off" aria-describedby="p-left">${ICON.pencil}</div>
+        <p class="plan-hint" id="p-left">${trimLeftNote()}</p>
+      </section>
+      <div id="p-rows">${trimRows()}</div>
+      <p class="note">${L('押したところから、毎月の金額を減らします。サブスクは休止になります（サービス側の解約もお忘れなく）。固定費は、その支払いを開いて変えてください。', 'Tap what to trim; it comes off every month. A subscription is paused (cancel it with the service too). To change a bill, open the payment itself.')}</p>
+    </div>`;
+}
+
+/** Trim where it was tapped. The sheet stays open while the plan is still over, so more can come off; Undo takes each one back. */
+async function planTrim(key) {
+  const amt = planAmount();
+  let undo, msg;
+  if (key.startsWith('p:') || key.startsWith('r:')) {
+    const r = state.recurring.find((x) => x.id === key.slice(2));
+    if (!r) return;
+    const pause = key.startsWith('p:') || amt >= r.amount;
+    if (!pause && !(amt > 0)) return;
+    const next = pause ? { ...r, active: false, updatedAt: new Date().toISOString() } : { ...r, amount: r.amount - amt, updatedAt: new Date().toISOString() };
+    state.recurring = state.recurring.map((x) => (x.id === r.id ? next : x));
+    await db.put('recurring', next);
+    msg = pause ? (r.kind === 'subscription' ? L(`${r.name}を休止しました。解約もお忘れなく`, `Paused ${r.name}. Cancel it with the service too`) : L(`${r.name}を休止しました`, `Paused ${r.name}`))
+      : L(`${r.name}を ${yen(amt)} 減らしました`, `Lowered ${r.name} by ${yen(amt)}`);
+    undo = async () => { state.recurring = state.recurring.map((x) => (x.id === r.id ? r : x)); await db.put('recurring', r); };
+  } else {
+    if (!(amt > 0)) return;
+    const id = key === 'simple' ? null : key.slice(2);
+    const cat = id && catById(id);
+    const had = (id ? state.budget.standard[id] : state.budget.simple) ?? 0;
+    const v = Math.max(0, had - amt);
+    const put = (x) => { if (id) { if (x > 0) state.budget.standard[id] = x; else delete state.budget.standard[id]; } else if (x > 0) state.budget.simple = x; else delete state.budget.simple; };
+    put(v);
+    await saveBudget();
+    const name = id ? (cat?.kind === 'sinking' ? goalName(cat) : cname(cat)) : L('ふだんの出費', 'Everyday spending');
+    msg = L(`${name}を ${yen(had - v)} 下げました`, `Lowered ${name} by ${yen(had - v)}`);
+    undo = async () => { put(had); await saveBudget(); };
+  }
+  const over = -planTotals().left;
+  const refresh = () => { render(); if (psheet?.mode === 'over') { const o = -planTotals().left; if (o > 0) { psheet.amountText = num(o); $('#sheet').innerHTML = trimMarkup(); } } };
+  if (over > 0) { psheet.amountText = num(over); $('#sheet').innerHTML = trimMarkup(); render(); }
+  else { closeSheet(); render(); msg += L('。手取りに収まりました', '. It fits your pay now'); }
+  toast(msg, { label: L('元に戻す', 'Undo'), run: async () => { await undo(); refresh(); } });
 }
 
 /** Put the amount where it was tapped, then offer to take it back. */
@@ -2316,7 +2419,8 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'cat-records') { state.reportScroll = scrollY; state.reportList = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'report-list-close') { state.reportList = null; render(); scrollTo(0, state.reportScroll); }
   else if (a === 'open-budget') { state.tab = 'recurring'; state.budgetView = 'main'; render(); scrollTo(0, 0); }
-  else if (a === 'plan-open') openPlanSheet();
+  else if (a === 'plan-open') openPlanSheet(el.dataset.mode ?? 'rest');
+  else if (a === 'plan-trim') once(() => planTrim(el.dataset.key));
   else if (a === 'plan-put') once(() => planPut(el.dataset.key));
   else if (a === 'plan-new-savings') { const amount = planAmount(); if (amount > 0) openRecurringSheet(null, { kind: 'savings', amount, categoryId: null, tag: 'need' }); }
   else if (a === 'plan-month') { state.budgetView = 'month'; state.budgetMonth = monthOf(new Date()); render(); scrollTo(0, 0); }
@@ -2634,7 +2738,8 @@ document.addEventListener('input', (ev) => {
   if (psheet && ev.target.dataset?.pfield === 'amount') {
     const v = Number(ev.target.value.replace(/[^0-9]/g, ''));
     psheet.amountText = v > 0 ? num(v) : '';
-    $('#p-rows').innerHTML = planTargetRows(); $('#p-left').innerHTML = planLeftNote();
+    if (psheet.mode === 'over') { $('#p-rows').innerHTML = trimRows(); $('#p-left').innerHTML = trimLeftNote(); }
+    else { $('#p-rows').innerHTML = planTargetRows(); $('#p-left').innerHTML = planLeftNote(); }
     return;
   }
   if (ev.target.dataset?.recQuery !== undefined) {
