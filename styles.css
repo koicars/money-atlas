@@ -789,9 +789,21 @@ button.plan-key .chev svg { width: 16px; height: 16px; }
 .spend-bar i.bills { background: #8e8e93; }
 .spend-bar i.bills + i { margin-left: 2px; }
 .seg-bills { background: #8e8e93; }
-.money-foot .bills-note { white-space: nowrap; }
-.money-foot .bills-note .dot { width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
-.money-foot .bills-note b, .money-foot.over .bills-note b { color: var(--ink); }
+/* Spending paid from funds: a lighter grey after the bills (money set aside earlier, not this month's everyday budget). */
+.spend-bar i.funds { background: #b4b4b9; }
+.spend-bar i.funds + i { margin-left: 2px; }
+.seg-funds { background: #b4b4b9; }
+.seg-spend { background: var(--brand); }
+.seg-over { background: var(--over-fill); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .spend-bar i.funds, :root:not([data-theme=light]) .seg-funds { background: #5c5c61; } }
+:root[data-theme=dark] .spend-bar i.funds, :root[data-theme=dark] .seg-funds { background: #5c5c61; }
+/* The line under the bar that adds Spent up: each part with its colour, wrapping onto a second line when needed. */
+.spent-legend { display: flex; flex-wrap: wrap; gap: 3px 12px; width: 100%; padding-top: 9px; font-size: 11.5px; font-weight: 500; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.spent-legend .legend-item { white-space: nowrap; }
+.spent-legend .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.spent-legend b { margin-left: 4px; color: var(--ink); font-weight: 600; font-size: 12.5px; }
+.spent-coming { margin-left: 6px; color: var(--ink-faint); font-weight: 400; }
+.spent-legend + .money-foot { padding-top: 6px; }
 .money-foot .foot-notes { display: flex; gap: 12px; }
 .money-foot .moved-note .dot { width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
 /* the goal page */
