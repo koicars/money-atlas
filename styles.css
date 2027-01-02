@@ -622,6 +622,15 @@ button.plan-key .chev svg { width: 16px; height: 16px; }
 .home-tile .t-sub { font-size: 11.5px; font-weight: 500; line-height: 1.4; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .home-tile .t-sub.link { color: var(--brand-ink); font-weight: 600; }
 .home-tiles + .group, .home-tiles + .section-head { margin-top: 8px; }
+/* Home: the budget box slides month by month (this month at the right end); the records below follow. */
+.month-track { position: relative; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.month-track::-webkit-scrollbar { display: none; }
+.month-page { flex: 0 0 100%; display: flex; scroll-snap-align: start; scroll-snap-stop: always; }
+.month-page > .home-tile { flex: 1; min-width: 0; }
+.month-dots { display: flex; justify-content: center; gap: 6px; padding: 9px 0 0; }
+.month-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--hairline); transition: background .2s; }
+.month-dots i.on { background: var(--ink-soft); }
+.month-dots + .section-head { margin-top: 2px; }
 /* This month's budget: spent | left at the same size, a bar of the same, per day in small. */
 .money-nums { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; width: 100%; margin-top: 10px; }
 .money-k { display: flex; flex-direction: column; min-width: 0; }

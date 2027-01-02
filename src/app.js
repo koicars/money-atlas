@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.32.0';
+const VERSION = '0.33.0';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -34,6 +34,7 @@ const state = {
   settingsView: 'main',   // 'main' | 'month' | 'categories' | 'help'
   budgetView: 'main',     // the Budget tab: 'main' | 'month' (Change one month)
   homeView: 'main',       // 'main' | 'records'
+  homeMonth: monthOf(new Date()), // the month Home's budget box shows; the records below follow it
   goalView: null,         // the goal whose page is open (a fund's category id), over whichever tab opened it
   goalScroll: 0,
   recMonth: monthOf(new Date()),
@@ -249,7 +250,17 @@ function viewToday() {
       <span class="t-sub link">${L('予算を決めると、残りと1日あたりが出ます', 'Set a budget to see what’s left and per day')}</span>
     </button>`;
 
-  const list = state.entries.length ? recentByDay() : `<section class="group"><div class="empty">${L('まだ記録がありません。下の ＋ から記録できます。', 'No records yet. Tap ＋ below to add one.')}</div></section>`;
+  // The budget box slides month by month (up to a year back, not before the first record), this month at the right end.
+  const cur = monthOf(new Date());
+  const first = state.entries.length ? state.entries.at(-1).date.slice(0, 7) : cur;
+  const months = [];
+  for (let m = addMonths(cur, -11); m <= cur; m = addMonths(m, 1)) if (m >= first) months.push(m);
+  if (!months.includes(state.homeMonth)) state.homeMonth = cur;
+  const track = months.length > 1
+    ? `<div class="month-track" id="month-track" role="group" aria-label="${L('月ごとの予算（左右にスワイプ）', 'Budget by month (swipe sideways)')}">${months.map((m) => `<div class="month-page" data-month="${m}">${m === cur ? allowance : pastMonthBox(m)}</div>`).join('')}</div>`
+    : allowance;
+  const dots = months.length > 1 ? `<div class="month-dots" id="month-dots" aria-hidden="true">${months.map((m) => `<i${m === state.homeMonth ? ' class="on"' : ''}></i>`).join('')}</div>` : '';
+  const list = state.entries.length ? monthRecords(state.homeMonth) : `<section class="group"><div class="empty">${L('まだ記録がありません。下の ＋ から記録できます。', 'No records yet. Tap ＋ below to add one.')}</div></section>`;
   // The one time the app speaks up: money is about to leave on its own.
   const soon = upcoming(state.recurring, t);
   const renewal = soon.length ? `
@@ -272,11 +283,11 @@ function viewToday() {
     <div class="topbar"></div>
     <h1 class="large-title">${L('ホーム', 'Home')}</h1>
     ${installHint()}
-    <div class="home-tiles">${allowance}</div>
+    <div class="home-tiles">${track}</div>${dots}
     ${grow}${goal}
     ${renewal}
-    ${state.entries.length ? `<div class="section-head"><span>${L('最近の記録', 'Recent')}</span><button class="link-btn with-icon" data-action="home-view" data-view="records">${ICON.search}${L('すべて・検索', 'All & search')}</button></div>` : ''}
-    ${list}
+    ${state.entries.length ? `<div class="section-head" id="home-list-head"><span>${recordsHead(state.homeMonth)}</span><button class="link-btn with-icon" data-action="home-view" data-view="records">${ICON.search}${L('すべて・検索', 'All & search')}</button></div>` : ''}
+    <div id="home-list">${list}</div>
     ${more}`;
 }
 
@@ -331,16 +342,62 @@ function recordsBody() {
     ${items.length ? dayGroups(items) : `<section class="group" style="margin-top:12px"><div class="empty">${L('この月の記録はありません。', 'No records this month.')}</div></section>`}`;
 }
 
-/** The latest ~40 records, one group per day (the day's last record is never cut off). */
-function recentByDay() {
-  const days = [];
-  for (const e of state.entries) {
-    const last = days[days.length - 1];
-    if (last?.date === e.date) last.items.push(e);
-    else if (state.entries.indexOf(e) >= 40) break;
-    else days.push({ date: e.date, items: [e] });
+/** The heading over Home's records: this month, or the month the box was slid to. */
+const recordsHead = (m) => (m === monthOf(new Date()) ? L('今月の記録', 'This month') : L(`${monthLabel(m)}の記録`, monthLabel(m)));
+
+/** A month's records on Home, newest first: the latest ~40, whole days (the rest are under すべての記録). */
+function monthRecords(m) {
+  const items = state.entries.filter((e) => e.date.startsWith(m));
+  if (!items.length) return `<section class="group"><div class="empty">${m === monthOf(new Date()) ? L('今月の記録はまだありません。上の予算を右にスワイプすると、先月が見られます。', 'No records yet this month. Swipe the budget right to see last month.') : L('この月の記録はありません。', 'No records this month.')}</div></section>`;
+  const shown = [];
+  for (const e of items) { if (shown.length >= 40 && shown.at(-1).date !== e.date) break; shown.push(e); }
+  return dayGroups(shown);
+}
+
+/** A past month's budget box on Home: how it ended, bills and subscriptions included as in this month's box. */
+function pastMonthBox(m) {
+  const ids = everydayIds();
+  const spent = state.entries.reduce((sum, e) => sum + (ids.has(e.categoryId) && e.date.startsWith(m) ? e.amount : 0), 0);
+  const bills = billsFor(m);
+  const budget = m >= budgetFrom() ? everydayBudget({ budget: state.budget, categories: state.categories, entries: state.entries, skips: state.skips, month: m }) : 0;
+  const label = monthLabel(m);
+  if (!budget) {
+    return `<button class="home-tile wide home-money past" data-action="open-insights" data-month="${m}" aria-label="${esc(L(`${label}。使った ${yen(spent + bills)}。予算を決める前の月です。分析を開く`, `${label}: spent ${yen(spent + bills)}, before you set a budget. Opens it in Insights`))}">
+      <span class="t-head"><span class="t-label">${label}</span></span>
+      <span class="money-nums"><span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(spent + bills)}</span></span>
+      <span class="money-foot" aria-hidden="true"><span>${L('予算を決める前の月です', 'Before you set a budget')}</span><span class="foot-notes">${billsNote(bills)}</span></span>
+    </button>`;
   }
-  return dayGroups(days.flatMap((d) => d.items));
+  const moved = everydaySkips(m);
+  const left = budget - spent - moved, over = left < 0;
+  const result = over ? L('予算を超えた月', 'Went over budget') : L('予算内で終わりました', 'Finished under budget');
+  return `<button class="home-tile wide home-money past" data-action="open-insights" data-month="${m}" aria-label="${esc(L(`${label}の予算 ${yen(budget + bills)}。使った ${yen(spent + bills)}。${over ? `${yen(-left)} 超過` : `${yen(left)} 残り`}。分析を開く`, `${label} budget ${yen(budget + bills)}: spent ${yen(spent + bills)}, ${over ? `${yen(-left)} over` : `${yen(left)} left`}. Opens it in Insights`))}">
+      <span class="t-head"><span class="t-label">${L(`${label}の予算`, `${label} budget`)}<span class="amt">${yenShort(budget + bills)}</span></span></span>
+      <span class="money-nums">
+        <span class="money-k"><span class="t-sub">${L('使った', 'Spent')}</span>${bigYen(spent + bills)}</span>
+        <span class="money-k right"><span class="t-sub${over ? ' over' : ''}">${over ? L('超過', 'Over') : L('残り', 'Left')}</span>${over ? bigYen(-left, true) : bigYen(left)}</span>
+      </span>
+      ${budgetBar(bills, budget, spent, moved)}
+      <span class="money-foot${over ? ' over' : ''}" aria-hidden="true"><span>${result}</span><span class="foot-notes">${billsNote(bills)}</span></span>
+    </button>`;
+}
+
+/** After a slide settles, the month in view becomes Home's month: dots, heading and records follow (no re-render, so the slide stays smooth). */
+let monthScrollTimer;
+function onMonthScroll(ev) {
+  const track = ev.currentTarget;
+  clearTimeout(monthScrollTimer);
+  monthScrollTimer = setTimeout(() => {
+    const pages = [...track.children];
+    const x = track.scrollLeft + pages[0].offsetLeft;
+    const page = pages.reduce((best, p) => (Math.abs(p.offsetLeft - x) < Math.abs(best.offsetLeft - x) ? p : best), pages[0]);
+    const m = page.dataset.month;
+    if (m === state.homeMonth) return;
+    state.homeMonth = m;
+    $('#month-dots')?.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', pages[i] === page));
+    const head = $('#home-list-head span'); if (head) head.textContent = recordsHead(m);
+    const list = $('#home-list'); if (list) list.innerHTML = monthRecords(m);
+  }, 90);
 }
 
 /** Records (newest first) under one heading per day, with the day's total. */
@@ -1276,6 +1333,13 @@ function render() {
   const trend = main.querySelector('.trend2');
   const on = trend?.querySelector('.tcol.on');
   if (on) trend.scrollLeft += on.getBoundingClientRect().left - trend.getBoundingClientRect().left - (trend.clientWidth - on.offsetWidth) / 2;
+  // Home's budget slides by month: open on the month in view (this month unless slid), without animation.
+  const track = main.querySelector('#month-track');
+  if (track) {
+    const page = track.querySelector(`[data-month="${state.homeMonth}"]`);
+    if (page) track.scrollLeft = page.offsetLeft - track.firstElementChild.offsetLeft;
+    track.addEventListener('scroll', onMonthScroll, { passive: true });
+  }
   const chips = main.querySelector('.trend-chips');
   const chip = chips?.querySelector('[aria-pressed="true"]');
   if (chip) chips.scrollLeft += chip.getBoundingClientRect().left - chips.getBoundingClientRect().left - (chips.clientWidth - chip.offsetWidth) / 2;
@@ -1636,6 +1700,8 @@ async function writeSheetEntry() {
   }
   sortEntries();
   await db.put('entries', e);
+  // Home shows the month the record went into, so it is seen there.
+  state.homeMonth = e.date.slice(0, 7);
   return e;
 }
 
@@ -2438,11 +2504,11 @@ document.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
-  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; state.budgetView = 'main'; state.homeView = 'main'; state.reportList = null; state.goalView = null; render(); scrollTo(0, 0); }
+  if (a === 'tab') { state.tab = el.dataset.tab; state.settingsView = 'main'; state.budgetView = 'main'; state.homeView = 'main'; state.homeMonth = monthOf(new Date()); state.reportList = null; state.goalView = null; render(); scrollTo(0, 0); }
   else if (a === 'goal-open') { state.goalScroll = scrollY; state.goalView = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'goal-edit') { const c = catById(state.goalView); if (c) openCategorySheet(c); }
   else if (a === 'goal-close') { state.goalView = null; render(); scrollTo(0, state.goalScroll); }
-  else if (a === 'open-insights') { state.goalView = null; state.tab = 'report'; state.reportMonth = monthOf(new Date()); state.reportCat = null; state.reportList = null; render(); scrollTo(0, 0); }
+  else if (a === 'open-insights') { state.goalView = null; state.tab = 'report'; state.reportMonth = el.dataset.month ?? monthOf(new Date()); state.reportCat = null; state.reportList = null; render(); scrollTo(0, 0); }
   else if (a === 'cat-records') { state.reportScroll = scrollY; state.reportList = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'report-list-close') { state.reportList = null; render(); scrollTo(0, state.reportScroll); }
   else if (a === 'open-budget') { state.tab = 'recurring'; state.budgetView = 'main'; render(); scrollTo(0, 0); }
@@ -2452,7 +2518,7 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'plan-new-savings') { const amount = planAmount(); if (amount > 0) openRecurringSheet(null, { kind: 'savings', amount, categoryId: null, tag: 'need' }); }
   else if (a === 'plan-month') { state.budgetView = 'month'; state.budgetMonth = monthOf(new Date()); render(); scrollTo(0, 0); }
   else if (a === 'plan-back') { state.budgetView = 'main'; render(); scrollTo(0, 0); }
-  else if (a === 'home-view') { state.homeView = el.dataset.view; if (el.dataset.view === 'records') { state.recQuery = ''; state.recMonth = monthOf(new Date()); } render(); scrollTo(0, 0); }
+  else if (a === 'home-view') { state.homeView = el.dataset.view; if (el.dataset.view === 'records') { state.recQuery = ''; state.recMonth = state.homeMonth ?? monthOf(new Date()); } render(); scrollTo(0, 0); }
   else if (a === 'rec-month') { state.recMonth = addMonths(state.recMonth, Number(el.dataset.step)); $('#rec-body').innerHTML = recordsBody(); }
   else if (a === 'install-hint-close') { state.settings.installHintClosed = true; await saveSettings(); render(); }
   else if (a === 'settings-view') {
