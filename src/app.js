@@ -10,7 +10,7 @@ import { favourites, combos, byAmount, yearReview } from './quick.js';
 import { press, toYen, isCalculation } from './calc.js';
 import { L, count, setLang, resolveLang, getLang, monthLabel, monthShort, dayLabel, dayWithWeekday, listDay, categoryName } from './i18n.js';
 
-const VERSION = '0.33.0';
+const VERSION = '0.33.1';
 const KIND_LABEL = {
   get fixed() { return L('固定費', 'Bills'); },
   get subscription() { return L('サブスク', 'Subscriptions'); },
@@ -2508,6 +2508,11 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'goal-open') { state.goalScroll = scrollY; state.goalView = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'goal-edit') { const c = catById(state.goalView); if (c) openCategorySheet(c); }
   else if (a === 'goal-close') { state.goalView = null; render(); scrollTo(0, state.goalScroll); }
+  else if (a === 'open-insights' && el.dataset.month && el.dataset.month !== state.homeMonth && el.closest('#month-track')) {
+    // A tap on the month peeking in at the edge slides to it; a tap on the month in view opens it in Insights.
+    const track = el.closest('#month-track');
+    track.scrollTo({ left: el.parentElement.offsetLeft - track.firstElementChild.offsetLeft, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
   else if (a === 'open-insights') { state.goalView = null; state.tab = 'report'; state.reportMonth = el.dataset.month ?? monthOf(new Date()); state.reportCat = null; state.reportList = null; render(); scrollTo(0, 0); }
   else if (a === 'cat-records') { state.reportScroll = scrollY; state.reportList = el.dataset.cat; render(); scrollTo(0, 0); }
   else if (a === 'report-list-close') { state.reportList = null; render(); scrollTo(0, state.reportScroll); }

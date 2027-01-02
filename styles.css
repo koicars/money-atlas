@@ -623,9 +623,13 @@ button.plan-key .chev svg { width: 16px; height: 16px; }
 .home-tile .t-sub.link { color: var(--brand-ink); font-weight: 600; }
 .home-tiles + .group, .home-tiles + .section-head { margin-top: 8px; }
 /* Home: the budget box slides month by month (this month at the right end); the records below follow. */
-.month-track { position: relative; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+/* The track reaches into the page margins, so the box stays as wide as the boxes below while the
+   neighbouring month peeks in at the screen edge (last month on the left, when this month is in view). */
+.month-track { position: relative; display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin: 0 -16px; padding-left: 16px; scroll-padding-left: 16px; }
 .month-track::-webkit-scrollbar { display: none; }
-.month-page { flex: 0 0 100%; display: flex; scroll-snap-align: start; scroll-snap-stop: always; }
+.month-track::after { content: ''; flex: 0 0 10px; } /* with the gap, 16px after the last box (end padding does not scroll in every browser) */
+.month-page { flex: 0 0 calc(100% - 16px); display: flex; scroll-snap-align: start; scroll-snap-stop: always; }
 .month-page > .home-tile { flex: 1; min-width: 0; }
 .month-dots { display: flex; justify-content: center; gap: 6px; padding: 9px 0 0; }
 .month-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--hairline); transition: background .2s; }
